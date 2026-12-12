@@ -84,6 +84,26 @@ class OpponentPool:
         return random.choice(active)
 
 
+
+def step_curriculum(tank_skill: dict, tank_window: dict, by_tank: dict, up: float, down: float, min_games: int = 40) -> list:
+    """Per-class difficulty: raise a class's top skill by 0.1 when the agent wins > up against it, lower by 0.05
+    when it wins < down. Clears that class's win history on change. Returns human-readable changes."""
+    changes = []
+    for t, win in tank_window.items():
+        if t not in tank_skill or len(win) < min_games:
+            continue
+        w, old = float(np.mean(win)), tank_skill[t]
+        if w > up and old < 1.0:
+            tank_skill[t] = round(min(1.0, old + 0.1), 2)
+        elif w < down and old > 0.1:
+            tank_skill[t] = round(max(0.1, old - 0.05), 2)
+        if tank_skill[t] != old:
+            win.clear()
+            if t in by_tank:
+                by_tank[t].clear()
+            changes.append(f"{t}:{old:.2f}->{tank_skill[t]:.2f}({w:.0%})")
+    return changes
+
 def main():
     args = parse_args()
     random.seed(args.seed); np.random.seed(args.seed); torch.manual_seed(args.seed)
@@ -135,9 +155,13 @@ def main():
     stats = defaultdict(lambda: deque(maxlen=500))
     by_tank = defaultdict(lambda: deque(maxlen=100))
 
-    # bot-difficulty curriculum (duel): skill range [lo, hi], adjusted every 10 updates from win rate vs bots
+    # bot-difficulty curriculum (duel), per opponent class: each class has its own top skill, raised when the
+    # agent beats that class (> --curr-up), lowered when it can't (< --curr-down). Unbeatable classes don't hold back the rest.
     skill = list(cfg.get("bot_skill", [1.0, 1.0]))
-    curr_window = deque(maxlen=400)
+    tank_skill = {int(t): float(skill[1]) for t in cfg.get("opponent_tanks", [])}
+    tank_window = defaultdict(lambda: deque(maxlen=60))
+    if duel and args.curriculum:
+        env.set_config({"bot_skill_by_tank": {str(t): s for t, s in tank_skill.items()}})
 
     num_updates = int(args.total_steps // (T * NL))
     global_step = 0
@@ -180,7 +204,7 @@ def main():
                     stats[f"loss_{kind}"].append(outcome < 0)
                     if opp_scripted[j]:
                         by_tank[int(info[i, 4])].append(outcome > 0)
-                        curr_window.append(outcome > 0)
+                        tank_window[int(info[i, 4])].append(outcome > 0)
                 else:
                     stats["score"].append(info[i, 1]); stats["level"].append(info[i, 2]); stats["kills"].append(info[i, 3])
             # new episodes: reassign snapshot opponents
@@ -256,18 +280,11 @@ def main():
             torch.save(ck, run / "latest.pt")
             torch.save(ck, run / f"ckpt_{update + 1:06d}.pt")
 
-        if duel and args.curriculum and (update + 1) % 10 == 0 and len(curr_window) >= 100:
-            w = float(np.mean(curr_window))
-            old = list(skill)
-            if w > args.curr_up and skill[1] < 1.0:
-                skill[1] = min(1.0, skill[1] + 0.1)
-            elif w < args.curr_down and skill[1] > 0.1:
-                skill[1] = max(0.1, skill[1] - 0.05)
-            skill[0] = max(0.0, skill[1] - 0.3)
-            if skill != old:
-                env.set_config({"bot_skill": skill})
-                curr_window.clear()
-                print(f"curriculum: bot skill {old} -> {[round(s, 2) for s in skill]} (win rate vs bots {w:.0%})", flush=True)
+        if duel and args.curriculum and (update + 1) % 10 == 0:
+            changes = step_curriculum(tank_skill, tank_window, by_tank, args.curr_up, args.curr_down)
+            if changes:
+                env.set_config({"bot_skill_by_tank": {str(t): s for t, s in tank_skill.items()}})
+                print("curriculum: " + " ".join(changes), flush=True)
 
         dt = time.time() - t0
         line = {"update": update + 1, "steps": global_step, "sps": int(T * NL / dt), "env_frac": round(env_time / dt, 2),
@@ -275,13 +292,14 @@ def main():
                 "clipfrac": round(float(np.mean(clipfracs)), 3), "kl": round(approx_kl, 4), "pool": len(pool.models) - 1,
                 "elapsed_min": round((time.time() - t_start) / 60, 1)}
         line.update({k: round(v, 3) for k, v in behaviour.items() if v is not None})
-        line["bot_skill"] = round(skill[1], 2)
+        line["bot_skill"] = round(float(np.mean(list(tank_skill.values()))), 3) if tank_skill else round(skill[1], 2)
         line["time"] = round(time.time(), 1)
         for k, q in stats.items():
             if len(q):
                 line[k] = round(float(np.mean(q)), 3)
         if by_tank and (update + 1) % 10 == 0:
             line["win_vs_bot_by_tank"] = {k: round(float(np.mean(v)), 2) for k, v in sorted(by_tank.items()) if len(v) >= 5}
+            line["bot_skill_by_tank"] = {k: v for k, v in sorted(tank_skill.items())}
         print(json.dumps(line), flush=True)
         with open(run / "log.jsonl", "a") as f:
             f.write(json.dumps(line) + "\n")

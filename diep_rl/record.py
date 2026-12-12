@@ -211,6 +211,9 @@ def main():
 
         if done[0]:
             outcome = info[0, 0]
+            dmg = {t["side"]: (t.get("dmgTaken") or {}) for t in frames[-1][0]["tanks"] if t["side"] in (0, 1)}
+            def _fmt(d):
+                return " ".join(f"{k} {v}" for k, v in d.items() if v) or "none"
             result = "WIN" if outcome > 0 else "LOSS" if outcome < 0 else "DRAW (timeout)"
             path = out / f"{Path(a.ckpt).stem}_{len(saved) + 1:02d}_{result.split()[0].lower()}_vs_{opp_name.replace(' ', '')}.mp4"
             enc = Encoder(path, fps)
@@ -219,10 +222,11 @@ def main():
                 enc.write(rend.frame(st_, hud_))
             last = frames[-1]
             for _ in range(int(fps * 1.5)):  # hold the result on screen
-                enc.write(rend.frame(last[0], last[1], banner=f"{result}  ·  {last[0]['tick'] / TPS:.1f}s"))
+                enc.write(rend.frame(last[0], last[1], banner=f"{result}  ·  {last[0]['tick'] / TPS:.1f}s  ·  agent took: {_fmt(dmg.get(0, {}))}"))
             enc.close()
             saved.append(path)
             print(f"[{len(saved)}/{a.episodes}] {result:15s} vs {opp_name:14s} {last[0]['tick'] / TPS:5.1f}s -> {path}", flush=True)
+            print(f"      damage taken  agent: {_fmt(dmg.get(0, {}))}   |   {opp_name}: {_fmt(dmg.get(1, {}))}", flush=True)
             frames = []
     env.close()
     print(f"done in {time.time() - t_start:.0f}s. Videos in {out}/")

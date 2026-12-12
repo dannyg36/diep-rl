@@ -56,6 +56,8 @@ export interface EnvConfig {
     opponent_tanks: number[];
     /** Scripted-bot skill, sampled per bot from this range (see BotBrain.random). */
     bot_skill: [number, number];
+    /** Per-class override of the top of the skill range (curriculum per opponent class); range is [hi - 0.3, hi]. */
+    bot_skill_by_tank?: Record<string, number>;
     dr_scale: number;
     dr_ranges: Partial<Record<keyof PhysicsParams, number>>;
     latency_ticks: [number, number];
@@ -211,6 +213,10 @@ export class HeadlessEnv {
             return {
                 x: r1(t.positionData.values.x), y: r1(t.positionData.values.y), r: r1(t.physicsData.values.size), a: r1(a * 100) / 100,
                 side: s, name: t.nameData.values.name, tank: (t as any)._currentTank,
+                stats: Array.from({ length: 8 }, (_, i) => (t as any).cameraEntity?.cameraData?.values.statLevels.values[i] ?? -1),
+                maxHp: Math.round(t.healthData.values.maxHealth), bodyDmg: Math.round((t as any).damagePerTick * 100) / 100,
+                dmgTaken: s >= 0 ? Object.fromEntries(Object.entries(inst.slots[s].player.damageTaken).map(([k, v]) => [k, Math.round(v)])) : null,
+                level: (t as any).cameraEntity?.cameraData?.values.level ?? -1,
                 hp: s >= 0 ? Math.round(inst.slots[s].player.healthFrac() * 100) / 100 : 1,
                 barrels: t.barrels.map(b => [r1(b.positionData.values.x), r1(b.positionData.values.y),
                     Math.round(b.positionData.values.angle * 100) / 100, r1(b.physicsData.values.size), r1(b.physicsData.values.width)]),
@@ -443,7 +449,8 @@ export class HeadlessEnv {
             const tankId = pick(cfg.mode === "duel" ? cfg.opponent_tanks : tanksAvailableAt(level, cfg.opponent_tanks));
             player.spawn({ level, path: upgradePathTo(tankId), build: parseBuild(defaultBuildFor(tankId)),
                            priority: defaultPriorityFor(tankId), x, y, name: "bot" });
-            brain = BotBrain.random(tankId, randRange(cfg.bot_skill));
+            const hi = cfg.bot_skill_by_tank?.[String(tankId)];
+            brain = BotBrain.random(tankId, hi === undefined ? randRange(cfg.bot_skill) : randRange([Math.max(0, hi - 0.3), hi]));
         }
 
         return {

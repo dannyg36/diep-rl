@@ -334,8 +334,9 @@ function render() {
   lineChart(w, "Win rate", "Share of finished 1v1s won, last 500 games per opponent type.", rows,
     [{key: "win_bot", label: "vs bots", color: "--series-1", fmt: fmt.pct}, {key: "win_self", label: "vs past self", color: "--series-2", fmt: fmt.pct}],
     {min: 0, max: 1, tick: pctTick});
-  lineChart($("c-val"), "Win rate vs held-out Penta Shot bots", "Per checkpoint. Loss and draw shown too; they add up to 100%.", val,
-    [{key: "val_win", label: "win", color: "--series-1", fmt: fmt.pct}, {key: "val_loss", label: "loss", color: "--series-2", fmt: fmt.pct}],
+  const easyPct = (latest(val, "easy_skill") || {}).easy_skill;
+  lineChart($("c-val"), "Win rate vs held-out Penta Shot bots", "Per checkpoint, fixed games. Full-strength bots, and" + (easyPct ? ` ${Math.round(easyPct * 100)}%-skill bots` : " (once scored) half-skill bots") + " to show progress earlier.", val,
+    [{key: "val_win", label: "full strength", color: "--series-1", fmt: fmt.pct}, {key: "val_win_easy", label: easyPct ? `${Math.round(easyPct * 100)}% skill` : "half skill", color: "--series-2", fmt: fmt.pct}],
     {min: 0, max: 1, tick: pctTick});
   lineChart($("c-return"), "Average episode reward", "+1 win, −1 loss, plus damage dealt minus damage taken.", rows,
     [{key: "return", label: "reward", color: "--series-1", fmt: v => fmt.num(v, 2)}]);
@@ -381,7 +382,7 @@ function render() {
   lineChart($("c-sps"), "Speed", "Learner steps per second.", rows, [{key: "sps", label: "steps/s", color: "--series-1", fmt: fmt.int}], {zero: true, height: 110});
   lineChart($("c-pool"), "Opponent pool", "Saved past versions it trains against.", rows, [{key: "pool", label: "snapshots", color: "--series-1", fmt: fmt.int}], {zero: true, height: 110});
 
-  lineChart($("c-skill"), "Bot difficulty (curriculum)", "Max skill of training bots. Rises when it wins >55% vs bots; 100% = full strength.", rows,
+  lineChart($("c-skill"), "Bot difficulty (curriculum)", "Average top skill across bot classes. Each class rises when it wins >55% against that class; 100% = full strength.", rows,
     [{key: "bot_skill", label: "skill", color: "--series-1", fmt: fmt.pct}], {min: 0, max: 1, tick: pctTick, height: 110});
 
   // table view

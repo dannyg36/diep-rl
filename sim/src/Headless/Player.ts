@@ -7,6 +7,7 @@
 import type GameServer from "../Game";
 import TankBody from "../Entity/Tank/TankBody";
 import LivingEntity from "../Entity/Live";
+import AbstractShape from "../Entity/Shape/AbstractShape";
 import { CameraEntity } from "../Native/Camera";
 import { Entity, EntityStateFlags } from "../Native/Entity";
 import { Inputs } from "../Entity/AI";
@@ -36,6 +37,9 @@ export class HeadlessPlayer {
     private path: number[] = [];
     private allocator: StatAllocator | null = null;
 
+    /** Damage taken this life, by what dealt it (for analysis/videos). */
+    public damageTaken = { ram: 0, bullet: 0, shape: 0, other: 0 };
+
     public constructor(public game: GameServer) {}
 
     public spawn(opts: SpawnOptions) {
@@ -62,6 +66,17 @@ export class HeadlessPlayer {
 
         tank.positionData.values.x = opts.x;
         tank.positionData.values.y = opts.y;
+
+        this.damageTaken = { ram: 0, bullet: 0, shape: 0, other: 0 };
+        const receive = tank.receiveDamage.bind(tank);
+        tank.receiveDamage = (source: LivingEntity, amount: number) => {
+            const before = tank.healthData.values.health;
+            receive(source, amount);
+            const lost = Math.max(0, before - Math.max(0, tank.healthData.values.health));
+            const kind = TankBody.isTank(source) ? "ram" : AbstractShape.isShape(source) ? "shape"
+                : source.relationsData?.values.owner ? "bullet" : "other";
+            this.damageTaken[kind] += lost;
+        };
 
         // Count tank kills (bullets forward kills to their tank's onKill).
         const onKill = tank.onKill.bind(tank);

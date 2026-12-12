@@ -23,7 +23,7 @@ from .evaluate import load
 from .vecenv import DiepVecEnv
 
 
-def score(ckpt: Path, episodes: int, workers: int, games: int, dev, seed: int) -> dict:
+def score(ckpt: Path, episodes: int, workers: int, games: int, dev, seed: int, skill: float = 1.0) -> dict:
     model, ck = load(ckpt, dev)
     cfg = copy.deepcopy(ck["env"])
     trained_on = set(cfg.get("opponent_tanks", []))
@@ -31,7 +31,8 @@ def score(ckpt: Path, episodes: int, workers: int, games: int, dev, seed: int) -
     # match conditions: 1v1 at 45, scripted held-out opponent, no randomization
     cfg.update(mode="duel", slots_per_game=2, learner_slots=1, num_games=games, p_scripted=1.0,
                opponent_tanks=HOLDOUT_TANKS, dr_scale=0.0, latency_ticks=[1, 2], obs_noise=0, obs_drop=0,
-               start_level=[45, 45], opponent_start_level=[45, 45], bot_skill=[1.0, 1.0])
+               start_level=[45, 45], opponent_start_level=[45, 45], bot_skill=[skill, skill])
+    cfg.pop("bot_skill_by_tank", None)
     env = DiepVecEnv(workers, cfg, seed=seed)  # fixed seed: every checkpoint faces the same games
     obs, _ = env.reset()
     L = np.nonzero(env.is_learner)[0]
@@ -60,6 +61,7 @@ def main():
     p.add_argument("--workers", type=int, default=2)
     p.add_argument("--games", type=int, default=16)
     p.add_argument("--seed", type=int, default=777)
+    p.add_argument("--easy-skill", type=float, default=0.5, help="also score vs held-out bots at this skill (progress before full strength)")
     p.add_argument("--device", default="cuda:1" if torch.cuda.device_count() > 1 else ("cuda" if torch.cuda.is_available() else "cpu"))
     a = p.parse_args()
     run, dev = Path(a.run), torch.device(a.device)
@@ -80,6 +82,9 @@ def main():
             print(f"scoring {c.name} ({a.episodes} games vs held-out {HOLDOUT_TANKS})...", flush=True)
             try:
                 res = score(c, a.episodes, a.workers, a.games, dev, a.seed)
+                if a.easy_skill < 1.0:
+                    easy = score(c, a.episodes // 2, a.workers, a.games, dev, a.seed, skill=a.easy_skill)
+                    res.update(val_win_easy=easy["val_win"], val_loss_easy=easy["val_loss"], easy_skill=a.easy_skill)
             except (EOFError, RuntimeError) as e:  # checkpoint still being written
                 print(f"skip {c.name} for now: {e}")
                 continue
