@@ -8,8 +8,10 @@ PENTA_SHOT = 14
 # Scripted-bot classes (same as Env.ts DEFAULT_OPPONENT_TANKS). Landmine is id 38 (the engine enum says 37).
 OPPONENT_TANKS = [14, 2, 42, 5, 18, 29, 39, 21, 22, 28, 49, 25, 23, 24, 51, 50, 38,
                   12, 26, 52, 17, 48, 34, 35, 33, 32, 40, 43, 54, 55, 10, 20]
-# Rikhil's agent is a Penta Shot: make ~1 in 5 bot opponents Penta Shot.
-DUEL_OPPONENTS = OPPONENT_TANKS + [PENTA_SHOT] * 7
+# Held-out validation classes: never used as training opponents (Rikhil's agent is a Penta Shot).
+# diep_rl.validate scores checkpoints against these.
+HOLDOUT_TANKS = [PENTA_SHOT]
+TRAIN_OPPONENTS = [t for t in OPPONENT_TANKS if t not in HOLDOUT_TANKS]
 
 # Standard FFA map: 22300 x 22300 with 1000 shapes (~2 shapes per million square units). Simulating all of it is
 # ~20x slower, and only the patch around the fight matters, so duels use a 6000-9000 patch at the same density.
@@ -31,7 +33,7 @@ DUEL = dict(
     arena_size=[6000, 9000],
     shapes=[70, 165],
     spawn_dist=[900, 5000],  # sometimes off-screen, so the agent learns to find the opponent
-    opponent_tanks=DUEL_OPPONENTS,
+    opponent_tanks=TRAIN_OPPONENTS,
     dr_scale=1.0,
     latency_ticks=[0, 4],
     obs_noise=8,
@@ -55,6 +57,7 @@ FFA = dict(
     opponent_start_level=[1, 45],
     arena_size=[6000, 9000],
     shapes=[150, 320],
+    opponent_tanks=TRAIN_OPPONENTS,
     dr_scale=1.0,
     latency_ticks=[0, 4],
     obs_noise=8,

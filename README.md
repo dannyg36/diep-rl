@@ -27,6 +27,26 @@ python -m diep_rl.train --preset duel --set agent_build='"5/7/7/0/0/0/7/7"' --se
 Logs: `runs/<run>/log.jsonl` (one line per update; `win_bot` / `win_self` = win rate vs scripted bots /
 vs self-play snapshots, `win_vs_bot_by_tank` every 10 updates). Checkpoints: `runs/<run>/latest.pt`.
 
+## Dashboard
+
+```bash
+python dashboard/server.py            # from danny/ -> http://127.0.0.1:8765, refreshes every 10 s
+ssh -L 8765:localhost:8765 <host>     # from your laptop when training runs on a remote box
+```
+
+Progress and ETA, win rates (vs bots / vs past self), held-out validation vs Penta Shot, per-class win rates, what the policy is doing
+(aim error toward the enemy, fighting distance, firing, idling, game length) and PPO health (entropy, KL, clip
+fraction, value loss, speed). Behaviour charts need a run started after they were added to `train.py`.
+
+## Validation (held out)
+
+Penta Shot (Rikhil's class) is **never** a training opponent (`HOLDOUT_TANKS` in `configs.py`; `train.py` refuses
+to start if it's in `opponent_tanks`). Score checkpoints against it as training saves them, on the second GPU:
+
+```bash
+python -m diep_rl.validate runs/duel1 --watch      # writes runs/duel1/val.jsonl, shown on the dashboard
+```
+
 ## Evaluate
 
 ```bash

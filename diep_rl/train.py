@@ -83,6 +83,11 @@ def main():
         k, v = kv.split("=", 1)
         cfg[k] = json.loads(v)
 
+    from .configs import HOLDOUT_TANKS
+    leaked = sorted(set(cfg.get("opponent_tanks", [])) & set(HOLDOUT_TANKS))
+    if leaked:
+        raise SystemExit(f"opponent_tanks includes held-out validation classes {leaked}; remove them")
+
     run = Path("runs") / (args.run or f"{args.preset}_{time.strftime('%m%d_%H%M%S')}")
     run.mkdir(parents=True, exist_ok=True)
     env = DiepVecEnv(args.workers, cfg, seed=args.seed, pin_cpus=args.pin_cpus)
@@ -179,6 +184,21 @@ def main():
                 adv[t] = last
             ret = adv + val_buf
 
+        # ---- behaviour stats: what the policy is doing right now
+        with torch.no_grad():
+            S = env.spec["layout"]["self"]
+            seen = obs_buf[:, :, S] > 0.5                       # nearest enemy tank on screen
+            dx, dy = obs_buf[:, :, S + 1], obs_buf[:, :, S + 2]
+            aim = act_buf[:, :, 1].float() * (2 * np.pi / env.n_aim)
+            err = torch.remainder(aim - torch.atan2(dy, dx) + np.pi, 2 * np.pi) - np.pi
+            behaviour = {
+                "b_enemy_visible": seen.float().mean().item(),
+                "b_aim_error_deg": (err.abs()[seen].mean().item() * 180 / np.pi) if seen.any() else None,
+                "b_enemy_dist": (obs_buf[:, :, S + 3][seen].mean().item() * 1000) if seen.any() else None,
+                "b_fire_rate": act_buf[:, :, 2].float().mean().item(),
+                "b_idle_rate": (act_buf[:, :, 0] == 0).float().mean().item(),
+            }
+
         # ---- PPO update
         b_obs, b_act = obs_buf.reshape(-1, D), act_buf.reshape(-1, 3)
         b_logp, b_adv, b_ret, b_val = logp_buf.reshape(-1), adv.reshape(-1), ret.reshape(-1), val_buf.reshape(-1)
@@ -222,6 +242,8 @@ def main():
                 "loss_pi": round(pg.item(), 4), "loss_v": round(vl.item(), 4), "entropy": round(ent.mean().item(), 3),
                 "clipfrac": round(float(np.mean(clipfracs)), 3), "kl": round(approx_kl, 4), "pool": len(pool.models) - 1,
                 "elapsed_min": round((time.time() - t_start) / 60, 1)}
+        line.update({k: round(v, 3) for k, v in behaviour.items() if v is not None})
+        line["time"] = round(time.time(), 1)
         for k, q in stats.items():
             if len(q):
                 line[k] = round(float(np.mean(q)), 3)
