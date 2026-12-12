@@ -18,6 +18,7 @@ import numpy as np
 import torch
 
 from .evaluate import load
+from .configs import HOLDOUT_TANKS
 
 
 def recv_exact(sock, n):
@@ -56,7 +57,7 @@ def main():
     frame_skip = env.get("frame_skip", 2)
     obs_dim = sum([ck["layout"]["self"]] + [k * f for k, f in (ck["layout"]["tanks"], ck["layout"]["proj"], ck["layout"]["shapes"])])
     join = {"gamemode": a.gamemode, "name": a.name, "level": a.level, "path": env["agent_path"],
-            "build": env["agent_build"], "priority": env["agent_priority"]}
+            "build": env["agent_build"], "priority": env["agent_priority"], "mask_class_ids": HOLDOUT_TANKS}
     if a.spawn:
         join.update(x=a.spawn[0], y=a.spawn[1])
     if a.near is not None:

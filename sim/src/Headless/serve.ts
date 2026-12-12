@@ -15,7 +15,7 @@ import * as net from "net";
 import "../index"; // starts the regular server (games are created once it is listening)
 import GameServer from "../Game";
 import { HeadlessPlayer } from "./Player";
-import { OBS_DIM, snapshotWorld, writeObservation } from "./Observation";
+import { OBS_DIM, maskedClassIds, snapshotWorld, writeObservation } from "./Observation";
 import { StatName, parseBuild, statByName, upgradePathTo, defaultBuildFor, defaultPriorityFor } from "./Tanks";
 import { BotBrain } from "./Bots";
 import { ArenaFlags } from "../Const/Enums";
@@ -38,6 +38,8 @@ interface JoinRequest {
     y?: number;
     /** Run one of the training bots instead of taking actions from the socket (for playtesting against them). */
     bot?: { tank: number; skill?: number; build?: string; respawn?: boolean };
+    /** Classes the agent never trained against: hide their identity, as in training (only the descriptor shows). */
+    mask_class_ids?: number[];
 }
 
 // CHEATS=1: let browser players use the dev keys in every gamemode (e.g. K = level up), for playtesting.
@@ -93,6 +95,7 @@ class AgentSession {
             const req = this.pendingJoin;
             this.pendingJoin = null;
             this.lastJoin = req;
+            for (const t of req.mask_class_ids ?? []) maskedClassIds.add(t);
             if (req.bot) {
                 const tank = req.bot.tank;
                 req.path = upgradePathTo(tank);

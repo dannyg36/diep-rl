@@ -39,6 +39,8 @@ DUEL = dict(
     agent_path=BOOSTER_PATH,
     agent_build="0/2/3/0/7/7/7/7",
     agent_priority=["move", "reload", "damage", "pen", "body", "maxhp"],
+    mask_class_ids=HOLDOUT_TANKS,   # held-out classes show only their descriptor, never their identity
+    class_dropout=0.25,             # hide an enemy's class 25% of the time so the descriptor gets used
     start_level=[45, 45],
     opponent_start_level=[45, 45],
     arena_size=[5000, 8000],
@@ -59,7 +61,7 @@ DUEL = dict(
     # A timeout scores exactly like dying (draw -1 plus the HP it still has, draw_hp): running out the clock never
     # beats fighting, and is never worse than dying (so no reason to suicide). Only a kill scores above -2.
     reward=dict(win=1, loss=-1, draw=-1.0, damage_dealt=1.0, damage_taken=1.0, approach=0.25, aim_boost=0.0004,
-                range_far=900, collision=1.0, draw_hp=1.0),
+                range_far=900, collision=1.0, draw_hp=1.0, hp_net=True),
 )
 
 # Stage 2: FFA. Several tanks, shapes, everyone spawns at a random level and levels up through the path.
@@ -74,6 +76,8 @@ FFA = dict(
     agent_path=BOOSTER_PATH,
     agent_build="0/2/3/0/7/7/7/7",
     agent_priority=["move", "reload", "damage", "pen", "body", "maxhp"],
+    mask_class_ids=HOLDOUT_TANKS,   # held-out classes show only their descriptor, never their identity
+    class_dropout=0.25,             # hide an enemy's class 25% of the time so the descriptor gets used
     start_level=[1, 45],
     opponent_start_level=[1, 45],
     arena_size=[6000, 9000],

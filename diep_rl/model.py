@@ -89,3 +89,25 @@ class Policy(nn.Module):
         logp = sum(d.log_prob(a[:, i]) for i, d in enumerate(ds))
         ent = sum(d.entropy() for d in ds)
         return logp, ent, self.value(self.critic(obs)).squeeze(-1)
+
+
+# Observation version 2 appends a TANK_DESC_DIM class descriptor to every enemy-tank row (sim/src/Headless/Tanks.ts).
+OBS_VERSION = 2
+TANK_DESC_DIM = 10
+
+
+def upgrade_checkpoint(ck: dict) -> dict:
+    """Make an older checkpoint loadable on the current observation layout. New inputs get zero weights, so the
+    upgraded network behaves exactly as before until training teaches it to use them."""
+    if ck.get("obs_version", 1) >= OBS_VERSION:
+        return ck
+    ck = dict(ck)
+    k, f = ck["layout"]["tanks"]
+    ck["layout"] = {**ck["layout"], "tanks": [k, f + TANK_DESC_DIM]}
+    sd = dict(ck["model"])
+    for name, w in sd.items():
+        if name.endswith("enc.tanks.net.0.weight") and w.shape[1] == f:
+            sd[name] = torch.cat([w, torch.zeros(w.shape[0], TANK_DESC_DIM, dtype=w.dtype, device=w.device)], 1)
+    ck["model"] = sd
+    ck["obs_version"] = OBS_VERSION
+    return ck

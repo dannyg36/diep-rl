@@ -138,3 +138,42 @@ export function upgradePathTo(target: number): number[] {
     };
     return dfs(Tank.Basic) ? path : [];
 }
+
+
+/**
+ * What a tank class *is*, in numbers that carry over to classes the agent never trained against (e.g. a held-out
+ * Penta Shot reads as "5 forward guns, 45 degree spread", between Triplet and Spread Shot).
+ *  0 forward gun barrels (|angle| <= 60 deg) / 8      1 forward spread: widest forward gun angle / 90 deg
+ *  2 forward bullet damage per volley / 3             3 side/rear gun barrels / 8
+ *  4 drone barrels (drone, necro, minion, swarm) / 4  5 trap barrels / 4
+ *  6 auto turrets / 5                                 7 smasher body (smasher, spike, landmine, auto smasher)
+ *  8 can turn invisible                               9 all barrels / 10
+ */
+export const TANK_DESC_DIM = 10;
+const descCache = new Map<number, Float32Array>();
+export function tankDescriptor(id: number): Float32Array {
+    let d = descCache.get(id);
+    if (d) return d;
+    d = new Float32Array(TANK_DESC_DIM);
+    const def: any = getTankById(id);
+    if (def) {
+        const GUN = new Set(["bullet", "rocket", "skimmer"]), DRONE = new Set(["drone", "necrodrone", "minion", "swarm"]);
+        let fwd = 0, spread = 0, dmg = 0, side = 0, drones = 0, traps = 0;
+        for (const b of def.barrels ?? []) {
+            let a = Math.abs(((b.angle % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI) - Math.PI); // 0..pi
+            const type = b.bullet?.type;
+            if (GUN.has(type)) {
+                if (a <= Math.PI / 3 + 1e-6) { fwd++; spread = Math.max(spread, a); dmg += b.bullet.damage ?? 1; }
+                else side++;
+            } else if (DRONE.has(type)) drones++;
+            else if (type === "trap") traps++;
+        }
+        const addon = String(def.postAddon ?? "") + "|" + String(def.preAddon ?? "");
+        const turrets = addon.includes("auto5") ? 5 : addon.includes("auto3") ? 3 : (addon.includes("autoturret") || addon.includes("autosmasher")) ? 1 : 0;
+        const smasher = /smasher|spike|landmine/.test(addon) ? 1 : 0;
+        d.set([fwd / 8, spread / (Math.PI / 2), dmg / 3, side / 8, drones / 4, traps / 4, turrets / 5, smasher,
+               def.flags?.invisibility ? 1 : 0, (def.barrels?.length ?? 0) / 10]);
+    }
+    descCache.set(id, d);
+    return d;
+}

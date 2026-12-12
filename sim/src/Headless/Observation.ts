@@ -13,7 +13,7 @@ import Bullet from "../Entity/Tank/Projectile/Bullet";
 import Drone from "../Entity/Tank/Projectile/Drone";
 import Trap from "../Entity/Tank/Projectile/Trap";
 import { Entity } from "../Native/Entity";
-import { NUM_TANK_IDS } from "./Tanks";
+import { NUM_TANK_IDS, TANK_DESC_DIM, tankDescriptor } from "./Tanks";
 import type { HeadlessPlayer } from "./Player";
 
 export const K_TANKS = 8;
@@ -23,7 +23,10 @@ export const K_SHAPES = 16;
 /** Last action fed back to the policy: move (9 one-hot), aim (cos, sin), fire. */
 export const LAST_ACTION_DIM = 12;
 export const SELF_DIM = 19 + 8 + NUM_TANK_IDS + LAST_ACTION_DIM;
-export const TANK_DIM = 17 + NUM_TANK_IDS;
+export const TANK_DIM = 17 + NUM_TANK_IDS + TANK_DESC_DIM; // class descriptor appended last (obs version 2)
+
+/** Classes whose identity is never shown (held-out opponents): the agent only sees their descriptor. */
+export const maskedClassIds = new Set<number>();
 export const PROJ_DIM = 17;
 export const SHAPE_DIM = 16;
 
@@ -183,7 +186,9 @@ export function writeObservation(game: GameServer, world: WorldSnapshot, player:
         out[b + 15] = t.damageReduction === 0 ? 1 : 0;
         out[b + 16] = Math.log1p(Math.max(0, t.scoreData.values.score)) / 12;
         const id = t.currentTank;
-        if (id >= 0 && id < NUM_TANK_IDS) out[b + 17 + id] = 1;
+        const hideClass = maskedClassIds.has(id) || ((noise as any).classDrop ?? 0) > Math.random();
+        if (id >= 0 && id < NUM_TANK_IDS && !hideClass) out[b + 17 + id] = 1;
+        out.set(tankDescriptor(id), b + 17 + NUM_TANK_IDS);
     }
 
     // ---- enemy projectiles, nearest first

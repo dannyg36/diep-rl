@@ -13,8 +13,8 @@ from collections import defaultdict
 import numpy as np
 import torch
 
-from .configs import DUEL
-from .model import Policy
+from .configs import DUEL, HOLDOUT_TANKS
+from .model import Policy, upgrade_checkpoint
 from .vecenv import DiepVecEnv
 
 TANK_NAMES = {0: "Tank", 2: "Triplet", 5: "Octo Tank", 10: "Destroyer", 12: "Overlord", 14: "Penta Shot",
@@ -26,7 +26,7 @@ TANK_NAMES = {0: "Tank", 2: "Triplet", 5: "Octo Tank", 10: "Destroyer", 12: "Ove
 
 
 def load(path, dev):
-    ck = torch.load(path, map_location=dev)
+    ck = upgrade_checkpoint(torch.load(path, map_location=dev))
     m = Policy(ck["layout"], ck["n_move"], ck["n_aim"], hidden=ck["hidden"]).to(dev)
     m.load_state_dict(ck["model"])
     return m.eval(), ck
@@ -52,6 +52,7 @@ def main():
                p_scripted=0.0 if a.vs else 1.0, bot_skill=[a.skill, a.skill])
     if not a.randomize:
         cfg.update(dr_scale=0.0, latency_ticks=[2, 2], obs_noise=0, obs_drop=0)
+    cfg.update(class_dropout=0.0, mask_class_ids=HOLDOUT_TANKS)
     opp = load(a.vs, dev)[0] if a.vs else None
 
     env = DiepVecEnv(a.workers, cfg, seed=12345)

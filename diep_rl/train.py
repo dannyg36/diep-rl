@@ -18,7 +18,7 @@ import numpy as np
 import torch
 
 from .configs import GROUPS, PRESETS, opp_group
-from .model import Policy
+from .model import Policy, OBS_VERSION, upgrade_checkpoint
 from .vecenv import DiepVecEnv
 
 
@@ -45,6 +45,7 @@ def parse_args():
     p.add_argument("--hidden", type=int, default=256)
     p.add_argument("--init", default=None, help="checkpoint to start from (e.g. duel -> ffa)")
     p.add_argument("--keep-skill", type=int, default=1, help="with --init: start bot difficulty where that run left off (0 = reset to the preset)")
+    p.add_argument("--focus", type=int, default=1, help="duel: sample bot classes it loses to more often (0 = uniform)")
     p.add_argument("--snapshot-every", type=int, default=25, help="updates between opponent-pool snapshots")
     p.add_argument("--pool-size", type=int, default=24)
     p.add_argument("--p-latest", type=float, default=0.4, help="chance a policy opponent is the current weights")
@@ -128,7 +129,7 @@ def main():
     start_update = 0
     init_skill = None  # bot difficulty per class carried over from the --init run
     if args.init:
-        ck = torch.load(args.init, map_location=dev)
+        ck = upgrade_checkpoint(torch.load(args.init, map_location=dev))
         policy.load_state_dict(ck["model"])
         print(f"initialised from {args.init}")
         init_skill = ck.get("bot_skill_by_tank")
@@ -318,10 +319,15 @@ def main():
         if (update + 1) % args.save_every == 0 or update == num_updates - 1:
             ck = {"model": policy.state_dict(), "layout": env.spec["layout"], "n_move": env.n_move,
                   "n_aim": env.n_aim, "hidden": args.hidden, "env": env.spec["config"], "update": update + 1,
-                  "global_step": global_step, "bot_skill_by_tank": {str(t): s for t, s in tank_skill.items()}}
+                  "global_step": global_step, "obs_version": OBS_VERSION, "bot_skill_by_tank": {str(t): s for t, s in tank_skill.items()}}
             torch.save(ck, run / "latest.pt")
             torch.save(ck, run / f"ckpt_{update + 1:06d}.pt")
 
+        if duel and args.focus and (update + 1) % 10 == 0:
+            # more games against classes it loses to: weight = 0.2 + (1 - recent win rate); unknown classes = 1.2
+            opp_w = {str(t): round(0.2 + (1.0 - float(np.mean(by_tank[t]))) if len(by_tank.get(t, ())) >= 10 else 1.2, 3)
+                     for t in tank_skill}
+            env.set_config({"opponent_weights": opp_w})
         if duel and args.curriculum and (update + 1) % 10 == 0:
             changes = step_curriculum(tank_skill, tank_window, by_tank, args.curr_up, args.curr_down)
             if changes:
@@ -342,6 +348,8 @@ def main():
         if by_tank and (update + 1) % 10 == 0:
             line["win_vs_bot_by_tank"] = {k: round(float(np.mean(v)), 2) for k, v in sorted(by_tank.items()) if len(v) >= 5}
             line["bot_skill_by_tank"] = {k: v for k, v in sorted(tank_skill.items())}
+            if duel and args.focus:
+                line["opp_weight_by_tank"] = opp_w
         print(json.dumps(line), flush=True)
         with open(run / "log.jsonl", "a") as f:
             f.write(json.dumps(line) + "\n")

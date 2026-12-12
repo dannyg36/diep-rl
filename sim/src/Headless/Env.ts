@@ -18,7 +18,7 @@ import {
     DEFAULT_OPPONENT_TANKS, StatName, defaultBuildFor, defaultPriorityFor, parseBuild, statByName,
     tanksAvailableAt, upgradePathTo,
 } from "./Tanks";
-import { OBS_DIM, ObsNoise, WorldSnapshot, snapshotWorld, writeObservation } from "./Observation";
+import { OBS_DIM, ObsNoise, WorldSnapshot, maskedClassIds, snapshotWorld, writeObservation } from "./Observation";
 
 export interface RewardConfig {
     win: number;
@@ -42,6 +42,9 @@ export interface RewardConfig {
     /** Duel: at a timeout, also charge this weight x the HP it still has, as if it had died (1.0 with
      *  damage_taken 1.0 makes a draw score exactly like dying, so running out the clock never pays). */
     draw_hp?: number;
+    /** Duel: score HP changes net of healing (opponent regen takes back damage reward, its own regen gives back
+     *  damage penalty). Over a game the damage terms then equal start-to-end HP lost, so chip-and-regen can't be farmed. */
+    hp_net?: boolean;
 }
 
 export interface EnvConfig {
@@ -66,6 +69,12 @@ export interface EnvConfig {
     bot_skill: [number, number];
     /** Per-class override of the top of the skill range (curriculum per opponent class); range is [hi - 0.3, hi]. */
     bot_skill_by_tank?: Record<string, number>;
+    /** Duel: relative sampling weight per opponent class (missing = 1). Set by the trainer to favour classes it loses to. */
+    opponent_weights?: Record<string, number>;
+    /** Classes whose one-hot identity is hidden from every observation (held-out opponents). */
+    mask_class_ids?: number[];
+    /** Chance, per observation, that an enemy's class one-hot is hidden (descriptor still shown). Training only. */
+    class_dropout?: number;
     dr_scale: number;
     dr_ranges: Partial<Record<keyof PhysicsParams, number>>;
     latency_ticks: [number, number];
@@ -209,6 +218,7 @@ export class HeadlessEnv {
         this.done = new Uint8Array(this.numSlots);
         this.controller = new Uint8Array(this.numSlots);
         this.agentBuild = parseBuild(this.cfg.agent_build);
+        this.applyMask();
         this.agentPriority = this.cfg.agent_priority.map(statByName);
     }
 
@@ -254,8 +264,14 @@ export class HeadlessEnv {
     public finalRender: (ReturnType<HeadlessEnv["renderState"]> | null)[] = [];
 
     /** Live config change (e.g. curriculum). Applies to episodes that start after this call. */
+    private applyMask() {
+        maskedClassIds.clear();
+        for (const t of this.cfg.mask_class_ids ?? []) maskedClassIds.add(t);
+    }
+
     public updateConfig(patch: Partial<EnvConfig>) {
         this.cfg = { ...this.cfg, ...patch, reward: { ...this.cfg.reward, ...(patch.reward ?? {}) } };
+        this.applyMask();
     }
 
     public resetAll() {
@@ -338,7 +354,10 @@ export class HeadlessEnv {
         for (let s = 0; s < 2; ++s) {
             const me = inst.slots[s], o = 1 - s;
             const idx = gi * 2 + s;
-            let rew = r.damage_dealt * Math.max(0, me.prevOppHp - hp[o]) - r.damage_taken * Math.max(0, me.prevHp - hp[s]) + shaping;
+            const dOpp = me.prevOppHp - hp[o], dMe = me.prevHp - hp[s];
+            let rew = r.hp_net ? r.damage_dealt * dOpp - r.damage_taken * dMe
+                               : r.damage_dealt * Math.max(0, dOpp) - r.damage_taken * Math.max(0, dMe);
+            rew += shaping;
             if (r.aim_boost && me.lastFire && alive[0] && alive[1] && dist < 2000) {
                 const mt = me.player.tank!.positionData.values, ot = inst.slots[o].player.tank!.positionData.values;
                 const dx = ot.x - mt.x, dy = ot.y - mt.y, n = Math.hypot(dx, dy) || 1;
@@ -485,7 +504,15 @@ export class HeadlessEnv {
             player.spawn({ level, path: cfg.agent_path, build: this.agentBuild, priority: this.agentPriority, x, y, name: "agent" });
         } else {
             const level = randInt(cfg.opponent_start_level);
-            const tankId = pick(cfg.mode === "duel" ? cfg.opponent_tanks : tanksAvailableAt(level, cfg.opponent_tanks));
+            const pool = cfg.mode === "duel" ? cfg.opponent_tanks : tanksAvailableAt(level, cfg.opponent_tanks);
+            let tankId: number;
+            const W = cfg.mode === "duel" ? cfg.opponent_weights : undefined;
+            if (W) {
+                const ws = pool.map(t => Math.max(0, W[String(t)] ?? 1));
+                let u = Math.random() * ws.reduce((a, b) => a + b, 0);
+                tankId = pool[pool.length - 1];
+                for (let k = 0; k < pool.length; ++k) { if ((u -= ws[k]) <= 0) { tankId = pool[k]; break; } }
+            } else tankId = pick(pool);
             player.spawn({ level, path: upgradePathTo(tankId), build: parseBuild(defaultBuildFor(tankId)),
                            priority: defaultPriorityFor(tankId), x, y, name: "bot" });
             const hi = cfg.bot_skill_by_tank?.[String(tankId)];
@@ -495,7 +522,7 @@ export class HeadlessEnv {
         return {
             player, controller, brain,
             delay: randInt(cfg.latency_ticks),
-            noise: { posSigma: Math.random() * cfg.obs_noise, dropProb: Math.random() * cfg.obs_drop },
+            noise: { posSigma: Math.random() * cfg.obs_noise, dropProb: Math.random() * cfg.obs_drop, classDrop: cfg.class_dropout ?? 0 } as any,
             queue: [], cur: null,
             lastMove: 0, lastAimCos: 1, lastAimSin: 0, lastFire: 0,
             epStartTick: game.tick,
