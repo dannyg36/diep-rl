@@ -44,6 +44,7 @@ def parse_args():
     p.add_argument("--target-kl", type=float, default=0.03, help="stop the PPO epoch loop early past this approx KL")
     p.add_argument("--hidden", type=int, default=256)
     p.add_argument("--init", default=None, help="checkpoint to start from (e.g. duel -> ffa)")
+    p.add_argument("--keep-skill", type=int, default=1, help="with --init: start bot difficulty where that run left off (0 = reset to the preset)")
     p.add_argument("--snapshot-every", type=int, default=25, help="updates between opponent-pool snapshots")
     p.add_argument("--pool-size", type=int, default=24)
     p.add_argument("--p-latest", type=float, default=0.4, help="chance a policy opponent is the current weights")
@@ -125,10 +126,18 @@ def main():
 
     policy = Policy(env.spec["layout"], env.n_move, env.n_aim, hidden=args.hidden).to(dev)
     start_update = 0
+    init_skill = None  # bot difficulty per class carried over from the --init run
     if args.init:
         ck = torch.load(args.init, map_location=dev)
         policy.load_state_dict(ck["model"])
         print(f"initialised from {args.init}")
+        init_skill = ck.get("bot_skill_by_tank")
+        if init_skill is None:  # older checkpoints: take the last logged difficulty from that run's log
+            log = Path(args.init).parent / "log.jsonl"
+            if log.exists():
+                for line in open(log):
+                    if '"bot_skill_by_tank"' in line:
+                        init_skill = json.loads(line)["bot_skill_by_tank"]
     opt = torch.optim.Adam(policy.parameters(), lr=args.lr, eps=1e-5)
     pool = OpponentPool(policy, args.pool_size, args.p_latest)
 
@@ -161,6 +170,11 @@ def main():
     # agent beats that class (> --curr-up), lowered when it can't (< --curr-down). Unbeatable classes don't hold back the rest.
     skill = list(cfg.get("bot_skill", [1.0, 1.0]))
     tank_skill = {int(t): float(skill[1]) for t in cfg.get("opponent_tanks", [])}
+    if init_skill and args.keep_skill:
+        for t, v in init_skill.items():
+            if int(t) in tank_skill:
+                tank_skill[int(t)] = float(v)
+        print(f"bot difficulty carried over from {args.init}: mean {np.mean(list(tank_skill.values())):.2f}")
     tank_window = defaultdict(lambda: deque(maxlen=60))
     if duel and args.curriculum:
         env.set_config({"bot_skill_by_tank": {str(t): s for t, s in tank_skill.items()}})
@@ -304,7 +318,7 @@ def main():
         if (update + 1) % args.save_every == 0 or update == num_updates - 1:
             ck = {"model": policy.state_dict(), "layout": env.spec["layout"], "n_move": env.n_move,
                   "n_aim": env.n_aim, "hidden": args.hidden, "env": env.spec["config"], "update": update + 1,
-                  "global_step": global_step}
+                  "global_step": global_step, "bot_skill_by_tank": {str(t): s for t, s in tank_skill.items()}}
             torch.save(ck, run / "latest.pt")
             torch.save(ck, run / f"ckpt_{update + 1:06d}.pt")
 
