@@ -9,6 +9,7 @@
       3 STEP   payload = int32[numSlots*3]         -> reply: step frame
       4 CLOSE  no payload                          -> process exits
       5 BENCH  payload = UTF-8 JSON {steps}        -> reply: UTF-8 JSON timing (random actions)
+      6 SETCFG payload = UTF-8 JSON partial config -> reply: "ok" (applies to new episodes)
     Reply: u32 length | payload
     Step frame: obs f32[N*OBS_DIM] | reward f32[N] | info f32[N*INFO_DIM] | done u8[N] | controller u8[N]
 */
@@ -109,6 +110,11 @@ function handle(type: number, payload: Buffer) {
             }), "utf8"));
             return;
         }
+        case 6:
+            if (!env) throw new Error("SETCFG before INIT");
+            env.updateConfig(JSON.parse(payload.toString("utf8")));
+            reply(Buffer.from("ok"));
+            return;
         default:
             throw new Error("Unknown message type " + type);
     }

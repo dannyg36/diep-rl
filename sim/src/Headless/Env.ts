@@ -48,6 +48,8 @@ export interface EnvConfig {
     shapes: [number, number];
     spawn_dist: [number, number];
     opponent_tanks: number[];
+    /** Scripted-bot skill, sampled per bot from this range (see BotBrain.random). */
+    bot_skill: [number, number];
     dr_scale: number;
     dr_ranges: Partial<Record<keyof PhysicsParams, number>>;
     latency_ticks: [number, number];
@@ -75,6 +77,7 @@ export const DEFAULT_CONFIG: EnvConfig = {
     shapes: [0, 25],
     spawn_dist: [900, 2000],
     opponent_tanks: DEFAULT_OPPONENT_TANKS,
+    bot_skill: [1, 1],
     dr_scale: 1.0,
     dr_ranges: {
         friction: 0.10, moveSpeed: 0.10, recoil: 0.15, bulletSpeed: 0.10, bulletDamage: 0.10,
@@ -177,6 +180,11 @@ export class HeadlessEnv {
         this.controller = new Uint8Array(this.numSlots);
         this.agentBuild = parseBuild(this.cfg.agent_build);
         this.agentPriority = this.cfg.agent_priority.map(statByName);
+    }
+
+    /** Live config change (e.g. curriculum). Applies to episodes that start after this call. */
+    public updateConfig(patch: Partial<EnvConfig>) {
+        this.cfg = { ...this.cfg, ...patch, reward: { ...this.cfg.reward, ...(patch.reward ?? {}) } };
     }
 
     public resetAll() {
@@ -380,7 +388,7 @@ export class HeadlessEnv {
             const tankId = pick(cfg.mode === "duel" ? cfg.opponent_tanks : tanksAvailableAt(level, cfg.opponent_tanks));
             player.spawn({ level, path: upgradePathTo(tankId), build: parseBuild(defaultBuildFor(tankId)),
                            priority: defaultPriorityFor(tankId), x, y, name: "bot" });
-            brain = BotBrain.random(tankId);
+            brain = BotBrain.random(tankId, randRange(cfg.bot_skill));
         }
 
         return {

@@ -48,6 +48,10 @@ def parse_args():
     p.add_argument("--pool-size", type=int, default=24)
     p.add_argument("--p-latest", type=float, default=0.4, help="chance a policy opponent is the current weights")
     p.add_argument("--save-every", type=int, default=50)
+    p.add_argument("--active-opponents", type=int, default=4, help="past versions in use per rollout (speed)")
+    p.add_argument("--curriculum", type=int, default=1, help="raise bot skill as win rate vs bots rises")
+    p.add_argument("--curr-up", type=float, default=0.55, help="raise difficulty above this win rate")
+    p.add_argument("--curr-down", type=float, default=0.15, help="lower difficulty below this win rate")
     p.add_argument("--seed", type=int, default=0)
     return p.parse_args()
 
@@ -69,10 +73,15 @@ class OpponentPool:
             # keep the oldest snapshot as a fixed anchor, drop the second oldest
             del self.models[2 if len(self.models) > 2 else 1]
 
+    def choose_active(self, k: int):
+        past = list(range(1, len(self.models)))
+        self.active = random.sample(past, min(k, len(past)))
+
     def sample(self) -> int:
-        if len(self.models) == 1 or random.random() < self.p_latest:
+        active = getattr(self, "active", None) or list(range(1, len(self.models)))
+        if not active or random.random() < self.p_latest:
             return 0
-        return random.randrange(1, len(self.models))
+        return random.choice(active)
 
 
 def main():
@@ -126,12 +135,21 @@ def main():
     stats = defaultdict(lambda: deque(maxlen=500))
     by_tank = defaultdict(lambda: deque(maxlen=100))
 
+    # bot-difficulty curriculum (duel): skill range [lo, hi], adjusted every 10 updates from win rate vs bots
+    skill = list(cfg.get("bot_skill", [1.0, 1.0]))
+    curr_window = deque(maxlen=400)
+
     num_updates = int(args.total_steps // (T * NL))
     global_step = 0
     t_start = time.time()
     for update in range(start_update, num_updates):
         t0 = time.time()
         env_time = 0.0
+        pool.choose_active(args.active_opponents)
+        # snapshot opponents not in this rollout's active set switch to one that is
+        for i in O:
+            if opp_model[i] not in [0] + pool.active:
+                opp_model[i] = pool.sample()
         for t in range(T):
             obs_t = torch.from_numpy(obs).to(dev)
             actions = np.zeros((N, 3), np.int32)
@@ -162,6 +180,7 @@ def main():
                     stats[f"loss_{kind}"].append(outcome < 0)
                     if opp_scripted[j]:
                         by_tank[int(info[i, 4])].append(outcome > 0)
+                        curr_window.append(outcome > 0)
                 else:
                     stats["score"].append(info[i, 1]); stats["level"].append(info[i, 2]); stats["kills"].append(info[i, 3])
             # new episodes: reassign snapshot opponents
@@ -237,12 +256,26 @@ def main():
             torch.save(ck, run / "latest.pt")
             torch.save(ck, run / f"ckpt_{update + 1:06d}.pt")
 
+        if duel and args.curriculum and (update + 1) % 10 == 0 and len(curr_window) >= 100:
+            w = float(np.mean(curr_window))
+            old = list(skill)
+            if w > args.curr_up and skill[1] < 1.0:
+                skill[1] = min(1.0, skill[1] + 0.1)
+            elif w < args.curr_down and skill[1] > 0.1:
+                skill[1] = max(0.1, skill[1] - 0.05)
+            skill[0] = max(0.0, skill[1] - 0.3)
+            if skill != old:
+                env.set_config({"bot_skill": skill})
+                curr_window.clear()
+                print(f"curriculum: bot skill {old} -> {[round(s, 2) for s in skill]} (win rate vs bots {w:.0%})", flush=True)
+
         dt = time.time() - t0
         line = {"update": update + 1, "steps": global_step, "sps": int(T * NL / dt), "env_frac": round(env_time / dt, 2),
                 "loss_pi": round(pg.item(), 4), "loss_v": round(vl.item(), 4), "entropy": round(ent.mean().item(), 3),
                 "clipfrac": round(float(np.mean(clipfracs)), 3), "kl": round(approx_kl, 4), "pool": len(pool.models) - 1,
                 "elapsed_min": round((time.time() - t_start) / 60, 1)}
         line.update({k: round(v, 3) for k, v in behaviour.items() if v is not None})
+        line["bot_skill"] = round(skill[1], 2)
         line["time"] = round(time.time(), 1)
         for k, q in stats.items():
             if len(q):

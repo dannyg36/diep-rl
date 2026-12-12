@@ -162,6 +162,7 @@ th { color: var(--text-secondary); font-weight: 500; }
     <div class="card" id="c-vloss"></div>
     <div class="card" id="c-sps"></div>
     <div class="card" id="c-pool"></div>
+    <div class="card" id="c-skill"></div>
   </div>
 
   <div id="tableSection" hidden>
@@ -318,6 +319,7 @@ function render() {
     tiles.append(tile(label, f(v), txt, dir));
   };
   tileFor("Win rate vs bots", "win_bot", fmt.pct);
+  { const r = latest(rows, "bot_skill"); if (r) tiles.lastChild.querySelector(".delta").textContent += ` · bot skill ${fmt.pct(r.bot_skill)}`; }
   tileFor("Win rate vs its past self", "win_self", fmt.pct);
   const penta = latest(rows, "win_vs_bot_by_tank");
   const val = data.val || [];
@@ -378,6 +380,9 @@ function render() {
   lineChart($("c-vloss"), "Value loss", "How well it predicts its own outcomes.", rows, [{key: "loss_v", label: "value loss", color: "--series-1"}], {zero: true, height: 110});
   lineChart($("c-sps"), "Speed", "Learner steps per second.", rows, [{key: "sps", label: "steps/s", color: "--series-1", fmt: fmt.int}], {zero: true, height: 110});
   lineChart($("c-pool"), "Opponent pool", "Saved past versions it trains against.", rows, [{key: "pool", label: "snapshots", color: "--series-1", fmt: fmt.int}], {zero: true, height: 110});
+
+  lineChart($("c-skill"), "Bot difficulty (curriculum)", "Max skill of training bots. Rises when it wins >55% vs bots; 100% = full strength.", rows,
+    [{key: "bot_skill", label: "skill", color: "--series-1", fmt: fmt.pct}], {min: 0, max: 1, tick: pctTick, height: 110});
 
   // table view
   $("tableSection").hidden = !showTable;

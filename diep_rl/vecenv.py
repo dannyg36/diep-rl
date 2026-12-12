@@ -13,7 +13,7 @@ import numpy as np
 SIM_DIR = Path(__file__).resolve().parent.parent / "sim"
 WORKER_JS = SIM_DIR / "lib" / "Headless" / "main.js"
 
-INIT, RESET, STEP, CLOSE, BENCH = 1, 2, 3, 4, 5
+INIT, RESET, STEP, CLOSE, BENCH, SETCFG = 1, 2, 3, 4, 5, 6
 
 
 class _Worker:
@@ -90,6 +90,13 @@ class DiepVecEnv:
         for w, a in zip(self.workers, actions):
             w.send(STEP, a.tobytes())  # all workers step in parallel
         return self._gather()
+
+    def set_config(self, patch: dict):
+        """Change env settings for episodes that start from now on (e.g. curriculum)."""
+        for w in self.workers:
+            w.send(SETCFG, json.dumps(patch).encode())
+        for w in self.workers:
+            w.recv()
 
     def benchmark(self, steps: int = 500):
         for w in self.workers:

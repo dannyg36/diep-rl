@@ -24,6 +24,9 @@ export class BotBrain {
     private strafe = Math.random() < 0.5 ? 1 : -1;
     private strafeTicks = 0;
     private wander: { x: number, y: number } | null = null;
+    /** Per-decision probabilities, set from skill: unskilled bots rarely shoot and often stand around. */
+    private fireProb = 1;
+    private moveProb = 1;
 
     public constructor(
         tankId: number,
@@ -37,10 +40,19 @@ export class BotBrain {
         this.archetype = archetypeOf(tankId);
     }
 
-    public static random(tankId: number): BotBrain {
+    /**
+     * skill in [0, 1]: 0 = barely shoots, wanders, aims ~30 degrees off, never dodges; 1 = full-strength bot
+     * (lead aim, dodging, holds range). The trainer raises skill as the agent starts winning.
+     */
+    public static random(tankId: number, skill = 1): BotBrain {
         const a = archetypeOf(tankId);
         const base = a === "sniper" ? 1300 : a === "drone" ? 750 : a === "trapper" ? 550 : 650;
-        return new BotBrain(tankId, Math.random() * 0.15, base * (0.75 + Math.random() * 0.5), Math.random() < 0.7);
+        const s = Math.max(0, Math.min(1, skill));
+        const b = new BotBrain(tankId, 0.02 + Math.random() * 0.13 + (1 - s) * 0.5,
+                               base * (0.75 + Math.random() * 0.5), Math.random() < 0.7 * s);
+        b.fireProb = 0.1 + 0.9 * s;
+        b.moveProb = 0.3 + 0.7 * s;
+        return b;
     }
 
     public decide(game: GameServer, world: WorldSnapshot, me: HeadlessPlayer, tickDelta: number): Decision {
@@ -150,6 +162,8 @@ export class BotBrain {
         if (py - a.topY < margin) my += 1;
         if (a.bottomY - py < margin) my -= 1;
 
+        if (fire && Math.random() > this.fireProb) fire = false;
+        if (Math.random() > this.moveProb) { mx = 0; my = 0; }
         const n = Math.hypot(mx, my);
         if (n > 1e-6) { mx /= n; my /= n; } else { mx = 0; my = 0; }
         return { mx, my, aimX, aimY, fire };

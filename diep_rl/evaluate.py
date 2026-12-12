@@ -41,6 +41,7 @@ def main():
     p.add_argument("--games", type=int, default=16)
     p.add_argument("--randomize", action="store_true", help="keep physics/latency/noise randomization on")
     p.add_argument("--deterministic", action="store_true")
+    p.add_argument("--skill", type=float, default=1.0, help="bot skill 0..1 (1 = full strength)")
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     a = p.parse_args()
     dev = torch.device(a.device)
@@ -48,7 +49,7 @@ def main():
     me, ck = load(a.ckpt, dev)
     cfg = copy.deepcopy(ck.get("env", DUEL))
     cfg.update(mode="duel", slots_per_game=2, learner_slots=1, num_games=a.games,
-               p_scripted=0.0 if a.vs else 1.0)
+               p_scripted=0.0 if a.vs else 1.0, bot_skill=[a.skill, a.skill])
     if not a.randomize:
         cfg.update(dr_scale=0.0, latency_ticks=[2, 2], obs_noise=0, obs_drop=0)
     opp = load(a.vs, dev)[0] if a.vs else None

@@ -31,7 +31,7 @@ def score(ckpt: Path, episodes: int, workers: int, games: int, dev, seed: int) -
     # match conditions: 1v1 at 45, scripted held-out opponent, no randomization
     cfg.update(mode="duel", slots_per_game=2, learner_slots=1, num_games=games, p_scripted=1.0,
                opponent_tanks=HOLDOUT_TANKS, dr_scale=0.0, latency_ticks=[1, 2], obs_noise=0, obs_drop=0,
-               start_level=[45, 45], opponent_start_level=[45, 45])
+               start_level=[45, 45], opponent_start_level=[45, 45], bot_skill=[1.0, 1.0])
     env = DiepVecEnv(workers, cfg, seed=seed)  # fixed seed: every checkpoint faces the same games
     obs, _ = env.reset()
     L = np.nonzero(env.is_learner)[0]
@@ -67,9 +67,17 @@ def main():
     done = set()
     if out.exists():
         done = {json.loads(l).get("ckpt") for l in out.read_text().splitlines() if l.strip()}
+    print(f"validating {run} on {dev}; {len(done)} checkpoint(s) already scored", flush=True)
+    waiting_since = None
     while True:
         todo = [c for c in sorted(run.glob("ckpt_*.pt")) if c.name not in done]
+        if not todo and a.watch:
+            if waiting_since is None:
+                waiting_since = time.time()
+                print("waiting for the next checkpoint (training saves one every --save-every updates)...", flush=True)
         for c in todo:
+            waiting_since = None
+            print(f"scoring {c.name} ({a.episodes} games vs held-out {HOLDOUT_TANKS})...", flush=True)
             try:
                 res = score(c, a.episodes, a.workers, a.games, dev, a.seed)
             except (EOFError, RuntimeError) as e:  # checkpoint still being written
