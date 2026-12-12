@@ -105,3 +105,11 @@ python -m diep_rl.record runs/duel4/latest.pt --opponent Triplet Penta     # spe
 python -m diep_rl.record runs/duel4/latest.pt --self                       # vs itself
 ```
 MP4s go to `runs/<run>/videos/`. Blue is the agent, red its opponent.
+
+### Playtest against the training bots yourself
+```bash
+cd sim && CHEATS=1 npm run serve                                     # K = level up for browser players
+python -m diep_rl.bots Triplet Octo --skill 0.5 --near 900 --respawn  # in another window
+```
+Join FFA at http://localhost:8080, hold K to reach 45, upgrade to Booster and spend stats with keys 1-8.
+Bots use the same brain, build and skill scale as in training; Ctrl-C removes them.

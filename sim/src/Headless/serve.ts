@@ -16,7 +16,9 @@ import "../index"; // starts the regular server (games are created once it is li
 import GameServer from "../Game";
 import { HeadlessPlayer } from "./Player";
 import { OBS_DIM, snapshotWorld, writeObservation } from "./Observation";
-import { StatName, parseBuild, statByName } from "./Tanks";
+import { StatName, parseBuild, statByName, upgradePathTo, defaultBuildFor, defaultPriorityFor } from "./Tanks";
+import { BotBrain } from "./Bots";
+import { ArenaFlags } from "../Const/Enums";
 
 const AGENT_PORT = parseInt(process.env.AGENT_PORT || "8091");
 const AGENT_HOST = process.env.AGENT_HOST || "127.0.0.1";
@@ -34,6 +36,18 @@ interface JoinRequest {
     /** Optional fixed spawn point (otherwise a random one, like a normal player). */
     x?: number;
     y?: number;
+    /** Run one of the training bots instead of taking actions from the socket (for playtesting against them). */
+    bot?: { tank: number; skill?: number; build?: string; respawn?: boolean };
+}
+
+// CHEATS=1: let browser players use the dev keys in every gamemode (e.g. K = level up), for playtesting.
+if (process.env.CHEATS === "1") {
+    const enable = (): void => {
+        if (!GameServer.games.length) { setTimeout(enable, 500); return; }
+        for (const g of GameServer.games) g.arena.arenaData.flags |= ArenaFlags.canUseCheats;
+        console.log("[agent] cheats enabled for browser players (K = level up)");
+    };
+    enable();
 }
 
 const MOVE_DIRS: [number, number][] = [[0, 0]];
@@ -43,9 +57,12 @@ class AgentSession {
     private player: HeadlessPlayer | null = null;
     private game: GameServer | null = null;
     private pendingJoin: JoinRequest | null = null;
+    private lastJoin: JoinRequest | null = null;
     private action = { move: 0, aim: 0, fire: false };
     private obs = new Float32Array(OBS_DIM);
     private wasAlive = false;
+    private brain: BotBrain | null = null;
+    private respawnAt = -1;
     private readonly pre = () => this.preEntity();
     private readonly post = () => this.postTick();
 
@@ -75,6 +92,14 @@ class AgentSession {
             if (!game.arena.isOpen()) return; // wait out the lobby countdown
             const req = this.pendingJoin;
             this.pendingJoin = null;
+            this.lastJoin = req;
+            if (req.bot) {
+                const tank = req.bot.tank;
+                req.path = upgradePathTo(tank);
+                req.build = req.bot.build ?? defaultBuildFor(tank);
+                (req as any)._priority = defaultPriorityFor(tank);
+                this.brain = BotBrain.random(tank, req.bot.skill ?? 1);
+            }
             // Spawn here: the collision grid is unlocked between preTick and the entity tick.
             let pos: { x: number, y: number } | null = null;
             if (typeof req.near === "number") {
@@ -86,7 +111,7 @@ class AgentSession {
                         break;
                     }
                 }
-                if (!pos) return; // no browser player spawned yet: wait for one
+                if (!pos) { this.pendingJoin = req; return; } // no browser player spawned yet: keep waiting
             }
             const { x, y } = pos ?? ((typeof req.x === "number" && typeof req.y === "number") ? { x: req.x, y: req.y } : game.arena.findPlayerSpawnLocation());
             this.player = new HeadlessPlayer(game);
@@ -94,15 +119,24 @@ class AgentSession {
                 level: req.level ?? 45,
                 path: req.path ?? [8, 9, 23],
                 build: parseBuild(req.build ?? "5/7/7/0/0/0/7/7"),
-                priority: (req.priority ?? ["body", "maxhp", "move", "reload", "regen"]).map(statByName),
+                priority: (req as any)._priority ?? (req.priority ?? ["body", "maxhp", "move", "reload", "regen"]).map(statByName),
                 x, y, name: req.name ?? "agent",
             });
             this.action = { move: 0, aim: 0, fire: false };
             if (this.player.tank) game.agentTanks.add(this.player.tank);
             console.log(`[agent] ${req.name ?? "agent"} spawned at (${Math.round(x)}, ${Math.round(y)})`);
         }
+        if (this.respawnAt >= 0 && game.tick >= this.respawnAt && this.lastJoin) {
+            this.respawnAt = -1;
+            this.pendingJoin = this.lastJoin;
+        }
         const p = this.player;
         if (!p || !p.isAlive()) return;
+        if (this.brain) {
+            const d = this.brain.decide(game, snapshotWorld(game), p, 1);
+            p.applyInputs(d.mx, d.my, d.aimX, d.aimY, d.fire);
+            return;
+        }
         const t = p.tank!;
         const ang = (this.action.aim / N_AIM) * Math.PI * 2;
         const [mx, my] = MOVE_DIRS[this.action.move];
@@ -132,6 +166,11 @@ class AgentSession {
             console.log(`[agent] ${p.tank?.nameData.values.name ?? "agent"} died`);
             if (p.tank) game.agentTanks.delete(p.tank);
             this.player = null;
+            if (this.brain && this.lastJoin?.bot?.respawn) {
+                this.respawnAt = game.tick + 75; // 3 s, then spawn again (near the player if --near)
+                this.wasAlive = false;
+                return;
+            }
             this.detach();
         }
         this.wasAlive = alive;
