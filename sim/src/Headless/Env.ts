@@ -34,6 +34,11 @@ export interface RewardConfig {
     /** Duel: per decision step while boosting (fire) and aimed within ~60 degrees of an on-screen opponent,
      *  times how well aimed (cos). Teaches a Booster to thrust at the enemy instead of drifting. */
     aim_boost: number;
+    /** Duel: if > 0, the approach shaping only pulls the agent in until it is within this many units
+     *  (Phi = -approach * max(0, dist - range_far)/1000), so it closes to firing range but is not paid to touch. */
+    range_far?: number;
+    /** Duel: extra penalty per fraction of its own max HP lost to body collisions (on top of damage_taken). */
+    collision?: number;
 }
 
 export interface EnvConfig {
@@ -101,8 +106,9 @@ export const DEFAULT_CONFIG: EnvConfig = {
 /** Per-slot info written each step; meaningful on the step where done=1. */
 // outcome, score, level, kills, opponent tank id, episode ticks,
 // body contacts, contacts it initiated, ram damage dealt (duel), ram damage taken  (damage in HP),
-// [10] current opponent tank id, filled EVERY step (for the episode the returned observation belongs to)
-export const INFO_DIM = 11;
+// [10] current opponent tank id, filled EVERY step (for the episode the returned observation belongs to),
+// [11] bullet damage dealt (duel), [12] bullet damage taken  (HP)
+export const INFO_DIM = 13;
 
 export const enum Controller { Policy = 0, Scripted = 1 }
 
@@ -126,6 +132,8 @@ interface Slot {
     epStartTick: number;
     prevHp: number;
     prevOppHp: number;
+    prevRam: number;
+    prevMaxHp: number;
     prevScore: number;
     prevKills: number;
     oppTank: number;
@@ -320,7 +328,9 @@ export class HeadlessEnv {
         const over = timeout || !alive[0] || !alive[1];
         // potential-based shaping: Phi = -approach * dist/1000, reward = Phi' - Phi (only while both are alive)
         const dist = alive[0] && alive[1] ? duelDistance(inst) : inst.prevDist;
-        const shaping = r.approach * (inst.prevDist - dist) / 1000;
+        const far = r.range_far ?? 0;
+        const phi = (d: number) => -Math.max(0, d - far) / 1000;
+        const shaping = r.approach * (phi(dist) - phi(inst.prevDist));
         inst.prevDist = dist;
         for (let s = 0; s < 2; ++s) {
             const me = inst.slots[s], o = 1 - s;
@@ -331,6 +341,13 @@ export class HeadlessEnv {
                 const dx = ot.x - mt.x, dy = ot.y - mt.y, n = Math.hypot(dx, dy) || 1;
                 const c = (me.lastAimCos * dx + me.lastAimSin * dy) / n;
                 if (c > 0.5) rew += r.aim_boost * c;
+            }
+            if (r.collision) {
+                const ram = me.player.damageTaken.ram;
+                const maxHp = Math.max(1, me.player.tank?.healthData.values.maxHealth ?? me.prevMaxHp);
+                if (me.player.tank) me.prevMaxHp = maxHp;
+                rew -= r.collision * Math.max(0, ram - me.prevRam) / maxHp;
+                me.prevRam = ram;
             }
             me.prevHp = hp[s]; me.prevOppHp = hp[o];
             if (over) {
@@ -388,6 +405,8 @@ export class HeadlessEnv {
         const other = this.cfg.mode === "duel" ? inst.slots.find(s => s !== slot) : undefined;
         this.info[o + 8] = other ? other.player.damageTaken.ram : 0;
         this.info[o + 9] = slot.player.damageTaken.ram;
+        this.info[o + 11] = other ? other.player.damageTaken.bullet : 0;
+        this.info[o + 12] = slot.player.damageTaken.bullet;
     }
 
     // ------------------------------------------------------------------ construction
@@ -476,7 +495,7 @@ export class HeadlessEnv {
             queue: [], cur: null,
             lastMove: 0, lastAimCos: 1, lastAimSin: 0, lastFire: 0,
             epStartTick: game.tick,
-            prevHp: player.healthFrac(), prevOppHp: 1, prevScore: player.score, prevKills: 0,
+            prevHp: player.healthFrac(), prevOppHp: 1, prevScore: player.score, prevKills: 0, prevRam: 0, prevMaxHp: 1,
             oppTank: -1,
         };
     }

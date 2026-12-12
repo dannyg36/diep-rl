@@ -88,8 +88,8 @@ observation with noise off, and acts every 2 ticks.
 
 ## Build
 
-Default agent build is **5/7/7/0/0/0/7/7** (regen / max HP / body / bullet speed / pen / damage / reload /
-move): a ram Booster. Change `agent_build` / `agent_priority` in `diep_rl/configs.py`.
+Default agent build is **0/2/3/0/7/7/7/7** (regen / max HP / body / bullet speed / pen / damage / reload /
+move): Booster with strong thruster bullets. Change `agent_build` / `agent_priority` in `diep_rl/configs.py`.
 
 
 ### Finding the bot in a live game

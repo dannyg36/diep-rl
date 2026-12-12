@@ -154,8 +154,6 @@ def main():
     opp_scripted = ctrl[L + 1].copy() if duel else None
     ep_ret = np.zeros(NL)
     stats = defaultdict(lambda: deque(maxlen=500))
-    contact_hist = deque(maxlen=500)  # (contacts, contacts it initiated) per finished game
-    contact_hist_g = defaultdict(lambda: deque(maxlen=300))
     cur_grp = np.full(NL, -1, np.int64)  # opponent group of the episode each learner slot is in now
     by_tank = defaultdict(lambda: deque(maxlen=100))
 
@@ -203,12 +201,10 @@ def main():
                 outcome = info[i, 0]
                 stats["return"].append(ep_ret[j]); ep_ret[j] = 0
                 stats["ep_len_s"].append(info[i, 5] / 25)
-                if info.shape[1] >= 10:
-                    stats["contacts"].append(info[i, 6])
-                    contact_hist.append((info[i, 6], info[i, 7]))
-                    if duel:
-                        stats["ram_dealt"].append(info[i, 8])
-                        stats["ram_taken"].append(info[i, 9])
+                if info.shape[1] >= 10 and duel:
+                    stats["ram_taken"].append(info[i, 9])
+                    if info.shape[1] >= 13:
+                        stats["bullet_dealt"].append(info[i, 11]); stats["bullet_taken"].append(info[i, 12])
                 if duel:
                     kind = "bot" if opp_scripted[j] else "self"
                     stats[f"win_{kind}"].append(outcome > 0)
@@ -218,8 +214,9 @@ def main():
                     stats[f"draw@{g}"].append(outcome == 0)
                     stats[f"return@{g}"].append(stats["return"][-1]); stats[f"ep_len_s@{g}"].append(info[i, 5] / 25)
                     if info.shape[1] >= 10:
-                        stats[f"contacts@{g}"].append(info[i, 6]); contact_hist_g[g].append((info[i, 6], info[i, 7]))
-                        stats[f"ram_dealt@{g}"].append(info[i, 8]); stats[f"ram_taken@{g}"].append(info[i, 9])
+                        stats[f"ram_taken@{g}"].append(info[i, 9])
+                    if info.shape[1] >= 13:
+                        stats[f"bullet_dealt@{g}"].append(info[i, 11]); stats[f"bullet_taken@{g}"].append(info[i, 12])
                     if opp_scripted[j]:
                         by_tank[int(info[i, 4])].append(outcome > 0)
                         tank_window[int(info[i, 4])].append(outcome > 0)
@@ -328,13 +325,6 @@ def main():
         for k, q in stats.items():
             if len(q):
                 line[k] = round(float(np.mean(q)), 3)
-        n_contacts = sum(c for c, _ in contact_hist)
-        if n_contacts >= 20:
-            line["contact_init_share"] = round(float(sum(i for _, i in contact_hist) / n_contacts), 3)
-        for g, h in contact_hist_g.items():
-            n = sum(c for c, _ in h)
-            if n >= 20:
-                line[f"contact_init_share@{g}"] = round(float(sum(i for _, i in h) / n), 3)
         if by_tank and (update + 1) % 10 == 0:
             line["win_vs_bot_by_tank"] = {k: round(float(np.mean(v)), 2) for k, v in sorted(by_tank.items()) if len(v) >= 5}
             line["bot_skill_by_tank"] = {k: v for k, v in sorted(tank_skill.items())}

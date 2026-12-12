@@ -160,12 +160,12 @@ th { color: var(--text-secondary); font-weight: 500; }
     <div class="card" id="c-eplen"></div>
   </div>
 
-  <h2>Ramming</h2>
-  <p class="sub">Body-to-body collisions with the opponent. The tank closing in faster at first contact counts as the one that started it.</p>
+  <h2>Damage by source</h2>
+  <p class="sub">HP per finished game. The goal: kill with bullets from range and never touch the opponent, so collision damage should go to 0.</p>
   <div class="grid3">
-    <div class="card" id="c-contacts"></div>
-    <div class="card" id="c-initiated"></div>
-    <div class="card" id="c-ramdmg"></div>
+    <div class="card" id="c-bdealt"></div>
+    <div class="card" id="c-btaken"></div>
+    <div class="card" id="c-ramtaken"></div>
   </div>
 
   <h2>Training health</h2>
@@ -371,8 +371,6 @@ function render() {
   tileFor("Average episode reward", "return", v => fmt.num(v, 2));
 
   const w = $("c-win");
-  for (const r of rows) for (const o of OPP_GROUPS)  // derived: ram trade per group
-    if (r[`ram_dealt@${o.g}`] != null && r[`ram_taken@${o.g}`] != null) r[`ram_net@${o.g}`] = r[`ram_dealt@${o.g}`] - r[`ram_taken@${o.g}`];
   const hasGroups = rows.some(r => r["win@ram"] != null);
   lineChart(w, "Win rate by opponent", "Share of finished 1v1s won, last 500 games per opponent group.", rows,
     hasGroups ? grouped(rows, "win", fmt.pct)
@@ -436,29 +434,23 @@ function render() {
   }
   }
 
-  lineChart($("c-aim"), "Aim error toward the enemy", "Angle between where it points and the nearest enemy. Lower = aiming/boosting at them.", rows,
+  lineChart($("c-aim"), "Aim error toward the enemy", "Angle between where it points and the nearest enemy. Lower = shooting at them.", rows,
     grouped(rows, "b_aim_error_deg", v => v.toFixed(0) + "°", "degrees"), {zero: true, tick: v => v.toFixed(0) + "°", height: 130});
   lineChart($("c-dist"), "Fighting distance", "Average distance to the nearest enemy when one is on screen.", rows,
     grouped(rows, "b_enemy_dist", v => v.toFixed(0), "units"), {zero: true, height: 110});
   lineChart($("c-visible"), "Enemy on screen", "Share of time an enemy tank is visible.", rows,
     grouped(rows, "b_enemy_visible", fmt.pct, "visible"), {min: 0, max: 1, tick: pctTick, height: 110});
-  lineChart($("c-fire"), "Firing", "Share of time holding fire (fire = boost for Booster).", rows,
+  lineChart($("c-fire"), "Firing", "Share of time holding fire (for a Booster, firing also thrusts it toward where it aims).", rows,
     grouped(rows, "b_fire_rate", fmt.pct, "firing"), {min: 0, max: 1, tick: pctTick, height: 110});
   lineChart($("c-idle"), "Standing still", "Share of time with no movement key held.", rows,
     grouped(rows, "b_idle_rate", fmt.pct, "idle"), {min: 0, max: 1, tick: pctTick, height: 110});
   lineChart($("c-eplen"), "Game length", "Seconds per finished 1v1 (90 s = timeout draw).", rows,
     grouped(rows, "ep_len_s", v => v.toFixed(1) + " s", "seconds"), {zero: true, height: 110});
 
-  lineChart($("c-contacts"), "Collisions per game", "Separate body-to-body hits with the opponent in each finished game.", rows,
-    grouped(rows, "contacts", v => v.toFixed(2), "collisions"), {zero: true, height: 110});
-  lineChart($("c-initiated"), "Collisions it started", "Share of collisions where the agent was the one charging in. Higher is what a rammer wants.", rows,
-    grouped(rows, "contact_init_share", fmt.pct, "started by agent"), {min: 0, max: 1, tick: pctTick, height: 110});
-  if (rows.some(r => r["ram_net@ram"] != null || r["ram_net@bullet"] != null))
-    lineChart($("c-ramdmg"), "Ram trade per game", "HP its body took off the opponent minus HP it lost to the opponent's body. Above 0 = it wins the collisions.", rows,
-      grouped(rows, "ram_net", v => (v > 0 ? "+" : "") + v.toFixed(0) + " HP"), {zero: true, height: 130});
-  else
-    lineChart($("c-ramdmg"), "Ram damage per game", "HP the agent's body took off the opponent vs HP it lost to the opponent's body.", rows,
-      [{key: "ram_dealt", label: "dealt", color: "--series-1", fmt: v => v.toFixed(0) + " HP"}, {key: "ram_taken", label: "taken", color: "--series-2", fmt: v => v.toFixed(0) + " HP"}], {zero: true, height: 110});
+  const hp = v => v.toFixed(0) + " HP";
+  lineChart($("c-bdealt"), "Bullet damage dealt", "HP its bullets took off the opponent per game. Higher is better.", rows, grouped(rows, "bullet_dealt", hp, "dealt"), {zero: true, height: 130});
+  lineChart($("c-btaken"), "Bullet damage taken", "HP it lost to the opponent's bullets per game.", rows, grouped(rows, "bullet_taken", hp, "taken"), {zero: true, height: 130});
+  lineChart($("c-ramtaken"), "Collision damage taken", "HP it lost to body collisions per game. Should fall toward 0.", rows, grouped(rows, "ram_taken", hp, "taken"), {zero: true, height: 130});
 
   lineChart($("c-entropy"), "Policy entropy", "Randomness of its choices.", rows, [{key: "entropy", label: "entropy", color: "--series-1"}], {zero: true, height: 110});
   lineChart($("c-kl"), "Approx. KL per update", "Healthy below ~0.03.", rows, [{key: "kl", label: "KL", color: "--series-1"}], {zero: true, height: 110});
@@ -473,7 +465,7 @@ function render() {
   // table view
   $("tableSection").hidden = !showTable;
   if (showTable) {
-    const cols = ["update","steps","win_bot","win_self","return","ep_len_s","b_aim_error_deg","b_enemy_dist","b_fire_rate","contacts","contact_init_share","ram_dealt","ram_taken","entropy","kl","clipfrac","sps"];
+    const cols = ["update","steps","win_bot","win_self","return","ep_len_s","b_aim_error_deg","b_enemy_dist","b_fire_rate","bullet_dealt","bullet_taken","ram_taken","entropy","kl","clipfrac","sps"];
     const t = $("table"); t.replaceChildren();
     const hr = el("tr"); cols.forEach(c => hr.append(el("th", {}, c))); t.append(hr);
     rows.slice(-25).reverse().forEach(r => { const tr = el("tr"); cols.forEach(c => tr.append(el("td", {}, r[c] == null ? "–" : (c === "steps" ? fmt.steps(r[c]) : String(r[c]))))); t.append(tr); });
