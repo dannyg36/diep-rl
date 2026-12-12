@@ -99,7 +99,9 @@ export const DEFAULT_CONFIG: EnvConfig = {
 };
 
 /** Per-slot info written each step; meaningful on the step where done=1. */
-export const INFO_DIM = 6; // outcome, score, level, kills, opponent tank id, episode ticks
+// outcome, score, level, kills, opponent tank id, episode ticks,
+// body contacts, contacts it initiated, ram damage dealt (duel), ram damage taken  (damage in HP)
+export const INFO_DIM = 10;
 
 export const enum Controller { Policy = 0, Scripted = 1 }
 
@@ -372,6 +374,11 @@ export class HeadlessEnv {
         this.info[o + 3] = slot.player.kills;
         this.info[o + 4] = slot.oppTank;
         this.info[o + 5] = inst.game.tick - slot.epStartTick;
+        this.info[o + 6] = slot.player.contacts;
+        this.info[o + 7] = slot.player.contactsInitiated;
+        const other = this.cfg.mode === "duel" ? inst.slots.find(s => s !== slot) : undefined;
+        this.info[o + 8] = other ? other.player.damageTaken.ram : 0;
+        this.info[o + 9] = slot.player.damageTaken.ram;
     }
 
     // ------------------------------------------------------------------ construction

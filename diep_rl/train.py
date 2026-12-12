@@ -153,6 +153,7 @@ def main():
     opp_scripted = ctrl[L + 1].copy() if duel else None
     ep_ret = np.zeros(NL)
     stats = defaultdict(lambda: deque(maxlen=500))
+    contact_hist = deque(maxlen=500)  # (contacts, contacts it initiated) per finished game
     by_tank = defaultdict(lambda: deque(maxlen=100))
 
     # bot-difficulty curriculum (duel), per opponent class: each class has its own top skill, raised when the
@@ -198,6 +199,12 @@ def main():
                 outcome = info[i, 0]
                 stats["return"].append(ep_ret[j]); ep_ret[j] = 0
                 stats["ep_len_s"].append(info[i, 5] / 25)
+                if info.shape[1] >= 10:
+                    stats["contacts"].append(info[i, 6])
+                    contact_hist.append((info[i, 6], info[i, 7]))
+                    if duel:
+                        stats["ram_dealt"].append(info[i, 8])
+                        stats["ram_taken"].append(info[i, 9])
                 if duel:
                     kind = "bot" if opp_scripted[j] else "self"
                     stats[f"win_{kind}"].append(outcome > 0)
@@ -297,6 +304,9 @@ def main():
         for k, q in stats.items():
             if len(q):
                 line[k] = round(float(np.mean(q)), 3)
+        n_contacts = sum(c for c, _ in contact_hist)
+        if n_contacts >= 20:
+            line["contact_init_share"] = round(float(sum(i for _, i in contact_hist) / n_contacts), 3)
         if by_tank and (update + 1) % 10 == 0:
             line["win_vs_bot_by_tank"] = {k: round(float(np.mean(v)), 2) for k, v in sorted(by_tank.items()) if len(v) >= 5}
             line["bot_skill_by_tank"] = {k: v for k, v in sorted(tank_skill.items())}

@@ -39,6 +39,11 @@ export class HeadlessPlayer {
 
     /** Damage taken this life, by what dealt it (for analysis/videos). */
     public damageTaken = { ram: 0, bullet: 0, shape: 0, other: 0 };
+    /** Body-to-body collisions with other tanks this life, and how many this tank started
+     *  (it was closing in faster than the other tank at first contact). */
+    public contacts = 0;
+    public contactsInitiated = 0;
+    private lastRamTick = -100;
 
     public constructor(public game: GameServer) {}
 
@@ -68,8 +73,23 @@ export class HeadlessPlayer {
         tank.positionData.values.y = opts.y;
 
         this.damageTaken = { ram: 0, bullet: 0, shape: 0, other: 0 };
+        this.contacts = 0;
+        this.contactsInitiated = 0;
+        this.lastRamTick = -100;
         const receive = tank.receiveDamage.bind(tank);
         tank.receiveDamage = (source: LivingEntity, amount: number) => {
+            if (TankBody.isTank(source) && source !== tank) {
+                // a new contact if the bodies weren't touching in the last few ticks
+                if (game.tick - this.lastRamTick > 6) {
+                    this.contacts += 1;
+                    const me = tank.positionData.values, op = source.positionData.values;
+                    const dx = op.x - me.x, dy = op.y - me.y, n = Math.hypot(dx, dy) || 1;
+                    const myClosing = (tank.velocity.x * dx + tank.velocity.y * dy) / n;
+                    const theirClosing = -(source.velocity.x * dx + source.velocity.y * dy) / n;
+                    if (myClosing >= theirClosing) this.contactsInitiated += 1;
+                }
+                this.lastRamTick = game.tick;
+            }
             const before = tank.healthData.values.health;
             receive(source, amount);
             const lost = Math.max(0, before - Math.max(0, tank.healthData.values.health));

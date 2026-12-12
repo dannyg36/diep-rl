@@ -153,6 +153,14 @@ th { color: var(--text-secondary); font-weight: 500; }
     <div class="card" id="c-eplen"></div>
   </div>
 
+  <h2>Ramming</h2>
+  <p class="sub">Body-to-body collisions with the opponent. The tank closing in faster at first contact counts as the one that started it.</p>
+  <div class="grid3">
+    <div class="card" id="c-contacts"></div>
+    <div class="card" id="c-initiated"></div>
+    <div class="card" id="c-ramdmg"></div>
+  </div>
+
   <h2>Training health</h2>
   <p class="sub">Entropy should fall slowly, not crash. KL and clip fraction spiking means updates are too big.</p>
   <div class="grid3">
@@ -375,6 +383,13 @@ function render() {
   lineChart($("c-eplen"), "Game length", "Seconds per finished 1v1 (90 s = timeout draw).", rows,
     [{key: "ep_len_s", label: "seconds", color: "--series-1", fmt: v => v.toFixed(1) + " s"}], {zero: true, height: 110});
 
+  lineChart($("c-contacts"), "Collisions per game", "Separate body-to-body hits with the opponent in each finished game.", rows,
+    [{key: "contacts", label: "collisions", color: "--series-1", fmt: v => v.toFixed(2)}], {zero: true, height: 110});
+  lineChart($("c-initiated"), "Collisions it started", "Share of collisions where the agent was the one charging in. Higher is what a rammer wants.", rows,
+    [{key: "contact_init_share", label: "started by agent", color: "--series-1", fmt: fmt.pct}], {min: 0, max: 1, tick: pctTick, height: 110});
+  lineChart($("c-ramdmg"), "Ram damage per game", "HP the agent's body took off the opponent vs HP it lost to the opponent's body.", rows,
+    [{key: "ram_dealt", label: "dealt", color: "--series-1", fmt: v => v.toFixed(0) + " HP"}, {key: "ram_taken", label: "taken", color: "--series-2", fmt: v => v.toFixed(0) + " HP"}], {zero: true, height: 110});
+
   lineChart($("c-entropy"), "Policy entropy", "Randomness of its choices.", rows, [{key: "entropy", label: "entropy", color: "--series-1"}], {zero: true, height: 110});
   lineChart($("c-kl"), "Approx. KL per update", "Healthy below ~0.03.", rows, [{key: "kl", label: "KL", color: "--series-1"}], {zero: true, height: 110});
   lineChart($("c-clip"), "Clip fraction", "Healthy around 0.05–0.25.", rows, [{key: "clipfrac", label: "clip", color: "--series-1", fmt: fmt.pct}], {min: 0, tick: pctTick, height: 110});
@@ -388,7 +403,7 @@ function render() {
   // table view
   $("tableSection").hidden = !showTable;
   if (showTable) {
-    const cols = ["update","steps","win_bot","win_self","return","ep_len_s","b_aim_error_deg","b_enemy_dist","b_fire_rate","entropy","kl","clipfrac","sps"];
+    const cols = ["update","steps","win_bot","win_self","return","ep_len_s","b_aim_error_deg","b_enemy_dist","b_fire_rate","contacts","contact_init_share","ram_dealt","ram_taken","entropy","kl","clipfrac","sps"];
     const t = $("table"); t.replaceChildren();
     const hr = el("tr"); cols.forEach(c => hr.append(el("th", {}, c))); t.append(hr);
     rows.slice(-25).reverse().forEach(r => { const tr = el("tr"); cols.forEach(c => tr.append(el("td", {}, r[c] == null ? "–" : (c === "steps" ? fmt.steps(r[c]) : String(r[c]))))); t.append(tr); });
