@@ -22,7 +22,7 @@ from .evaluate import TANK_NAMES, load
 from .vecenv import DiepVecEnv
 
 W, H = 1280, 720
-SS = 2  # supersampling for smoother edges
+SS = 1  # supersampling (2 = smoother edges, ~20x slower to draw; --hq)
 TPS = 25
 
 BG, GRID, OUTSIDE = (205, 205, 205), (195, 195, 195), (185, 185, 185)
@@ -163,6 +163,7 @@ def main():
     p.add_argument("--seconds", type=float, default=None, help="cap game length (default: the run's)")
     p.add_argument("--out", default=None, help="output folder (default: <run>/videos)")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--hq", action="store_true", help="smoother edges (much slower to draw)")
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     a = p.parse_args()
 
@@ -171,6 +172,10 @@ def main():
     except ImportError:
         raise SystemExit("needs Pillow: pip install pillow imageio-ffmpeg")
 
+    global SS
+    if a.hq:
+        SS = 2
+    torch.set_num_threads(2)  # don't fight the training workers for cores
     dev = torch.device(a.device)
     model, ck = load(a.ckpt, dev)
     cfg = copy.deepcopy(ck["env"])
