@@ -28,6 +28,8 @@ export interface RewardConfig {
     score: number;
     kill: number;
     death: number;
+    /** Duel: potential-based shaping on distance to the opponent (reward per 1000 units closed, capped at 4000). */
+    approach: number;
 }
 
 export interface EnvConfig {
@@ -86,7 +88,7 @@ export const DEFAULT_CONFIG: EnvConfig = {
     latency_ticks: [0, 4],
     obs_noise: 8,
     obs_drop: 0.03,
-    reward: { win: 1, loss: -1, draw: 0, damage_dealt: 0.5, damage_taken: 0.5, score: 0.5, kill: 0.5, death: -1 },
+    reward: { win: 1, loss: -1, draw: 0, damage_dealt: 0.5, damage_taken: 0.5, score: 0.5, kill: 0.5, death: -1, approach: 0 },
     seed: 0,
 };
 
@@ -124,6 +126,14 @@ interface GameInstance {
     game: GameServer;
     slots: Slot[];
     startTick: number;
+    /** Duel: last distance between the two tanks (for approach shaping). */
+    prevDist: number;
+}
+
+function duelDistance(inst: GameInstance): number {
+    const a = inst.slots[0]?.player.tank, b = inst.slots[1]?.player.tank;
+    if (!a || !b) return 0;
+    return Math.min(4000, Math.hypot(a.positionData.values.x - b.positionData.values.x, a.positionData.values.y - b.positionData.values.y));
 }
 
 const randRange = ([lo, hi]: [number, number]) => lo + Math.random() * (hi - lo);
@@ -258,10 +268,14 @@ export class HeadlessEnv {
         const alive = [a.player.isAlive(), b.player.isAlive()];
         const hp = [a.player.healthFrac(), b.player.healthFrac()];
         const over = timeout || !alive[0] || !alive[1];
+        // potential-based shaping: Phi = -approach * dist/1000, reward = Phi' - Phi (only while both are alive)
+        const dist = alive[0] && alive[1] ? duelDistance(inst) : inst.prevDist;
+        const shaping = r.approach * (inst.prevDist - dist) / 1000;
+        inst.prevDist = dist;
         for (let s = 0; s < 2; ++s) {
             const me = inst.slots[s], o = 1 - s;
             const idx = gi * 2 + s;
-            let rew = r.damage_dealt * Math.max(0, me.prevOppHp - hp[o]) - r.damage_taken * Math.max(0, me.prevHp - hp[s]);
+            let rew = r.damage_dealt * Math.max(0, me.prevOppHp - hp[o]) - r.damage_taken * Math.max(0, me.prevHp - hp[s]) + shaping;
             me.prevHp = hp[s]; me.prevOppHp = hp[o];
             if (over) {
                 const outcome = alive[s] && !alive[o] ? 1 : !alive[s] && alive[o] ? -1 : 0;
@@ -331,12 +345,13 @@ export class HeadlessEnv {
         const shapes = randInt(cfg.shapes);
         const game = new GameServer(makeArenaClass(size, shapes), "headless");
         game.physics = this.samplePhysics();
-        const inst: GameInstance = { game, slots: [], startTick: game.tick };
+        const inst: GameInstance = { game, slots: [], startTick: game.tick, prevDist: 0 };
         for (let s = 0; s < cfg.slots_per_game; ++s) inst.slots.push(this.newSlot(game, s, inst.slots));
         if (cfg.mode === "duel") {
             inst.slots[0].oppTank = inst.slots[1].player.tank!.currentTank;
             inst.slots[1].oppTank = inst.slots[0].player.tank!.currentTank;
             for (let s = 0; s < 2; ++s) inst.slots[s].prevOppHp = inst.slots[1 - s].player.healthFrac();
+            inst.prevDist = duelDistance(inst);
         }
         return inst;
     }

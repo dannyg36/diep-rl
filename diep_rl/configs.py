@@ -30,9 +30,11 @@ DUEL = dict(
     agent_priority=["body", "maxhp", "move", "reload", "regen"],
     start_level=[45, 45],
     opponent_start_level=[45, 45],
-    arena_size=[6000, 9000],
-    shapes=[70, 165],
-    spawn_dist=[900, 5000],  # sometimes off-screen, so the agent learns to find the opponent
+    arena_size=[5000, 8000],
+    shapes=[50, 130],
+    # on or near screen: the agent has no memory/minimap, so off-screen spawns mostly became timeout draws.
+    # For the live match, agree a close start with --spawn.
+    spawn_dist=[600, 2200],
     opponent_tanks=TRAIN_OPPONENTS,
     bot_skill=[0.0, 0.1],  # starting difficulty; train.py raises it as the agent wins (curriculum)
     dr_scale=1.0,
@@ -40,7 +42,7 @@ DUEL = dict(
     obs_noise=8,
     obs_drop=0.03,
     # draw < 0 so running out the clock is never a safe strategy
-    reward=dict(win=1, loss=-1, draw=-0.5, damage_dealt=0.5, damage_taken=0.5),
+    reward=dict(win=1, loss=-1, draw=-0.5, damage_dealt=0.5, damage_taken=0.5, approach=0.25),
 )
 
 # Stage 2: FFA. Several tanks, shapes, everyone spawns at a random level and levels up through the path.
