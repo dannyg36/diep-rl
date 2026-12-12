@@ -39,6 +39,9 @@ export interface RewardConfig {
     range_far?: number;
     /** Duel: extra penalty per fraction of its own max HP lost to body collisions (on top of damage_taken). */
     collision?: number;
+    /** Duel: at a timeout, also charge this weight x the HP it still has, as if it had died (1.0 with
+     *  damage_taken 1.0 makes a draw score exactly like dying, so running out the clock never pays). */
+    draw_hp?: number;
 }
 
 export interface EnvConfig {
@@ -353,6 +356,7 @@ export class HeadlessEnv {
             if (over) {
                 const outcome = alive[s] && !alive[o] ? 1 : !alive[s] && alive[o] ? -1 : 0;
                 rew += outcome > 0 ? r.win : outcome < 0 ? r.loss : r.draw;
+                if (outcome === 0 && r.draw_hp) rew -= r.draw_hp * Math.max(0, hp[s]);
                 this.done[idx] = 1;
                 this.writeInfo(idx, outcome, me, inst);
             }

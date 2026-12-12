@@ -56,9 +56,10 @@ DUEL = dict(
     # aim_boost: small per-step bonus for thrusting at the enemy (max ~0.45 over a full 90 s game)
     # Gunner Booster: paid to close in until it is within range_far units (nothing for getting closer than that),
     # and collisions cost extra on top of the normal damage_taken.
-    # draw = loss: running out the clock is never better than fighting (but never worse than dying, or it would suicide).
+    # A timeout scores exactly like dying (draw -1 plus the HP it still has, draw_hp): running out the clock never
+    # beats fighting, and is never worse than dying (so no reason to suicide). Only a kill scores above -2.
     reward=dict(win=1, loss=-1, draw=-1.0, damage_dealt=1.0, damage_taken=1.0, approach=0.25, aim_boost=0.0004,
-                range_far=900, collision=1.0),
+                range_far=900, collision=1.0, draw_hp=1.0),
 )
 
 # Stage 2: FFA. Several tanks, shapes, everyone spawns at a random level and levels up through the path.
