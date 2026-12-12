@@ -1,0 +1,72 @@
+# danny/ — Booster agent
+
+PPO self-play agent for a diep.io-style game, trained on a headless copy of
+[diepcustom](https://github.com/abcxff/diepcustom) (vendored in `sim/`, AGPL-3.0).
+
+## Setup (BAIR box)
+
+```bash
+cd danny/sim && npm install && npx tsup      # builds sim/lib/Headless/main.js
+cd .. && pip install -e .                    # numpy + torch
+python -m diep_rl.bench --workers 20         # measure sim speed first
+```
+
+## Train
+
+```bash
+# stage 1: 1v1 at level 45 vs scripted bots (32 classes) + past versions of itself
+python -m diep_rl.train --preset duel --workers 20 --pin-cpus --run duel1
+
+# stage 2: FFA (8 tanks, shapes, level 1-45, levels up Flank Guard -> Tri-Angle -> Booster)
+python -m diep_rl.train --preset ffa --workers 20 --pin-cpus --run ffa1 --init runs/duel1/latest.pt
+
+# override any env setting: --set key=<json>
+python -m diep_rl.train --preset duel --set agent_build='"5/7/7/0/0/0/7/7"' --set p_scripted=0.7
+```
+
+Logs: `runs/<run>/log.jsonl` (one line per update; `win_bot` / `win_self` = win rate vs scripted bots /
+vs self-play snapshots, `win_vs_bot_by_tank` every 10 updates). Checkpoints: `runs/<run>/latest.pt`.
+
+## Evaluate
+
+```bash
+python -m diep_rl.evaluate runs/duel1/latest.pt --episodes 400               # per-class win rates vs bots
+python -m diep_rl.evaluate runs/duel1/latest.pt --vs runs/duel1/ckpt_000500.pt  # head to head
+```
+
+Eval turns randomization off (stock physics, fixed 80 ms latency, no obs noise) unless `--randomize`.
+
+## Live match on a diepcustom server
+
+Needs **Node 20–24** (the websocket library doesn't support newer Node). Training workers run on any Node.
+
+```bash
+cd danny/sim && npm run serve        # web client on :8080 (PORT=...), agent port on 127.0.0.1:8091 (AGENT_PORT/AGENT_HOST)
+cd danny && python -m diep_rl.play runs/duel1/latest.pt --name danny            # spawns a level-45 Booster in FFA
+python -m diep_rl.play runs/duel1/latest.pt --name danny --spawn -1000 0        # fixed spawn (map centre = 0 0)
+```
+
+Open http://localhost:8080 to watch (you spawn as a normal player). The agent sees exactly the training
+observation with noise off, and acts every 2 ticks.
+
+## What's in the sim
+
+- **Engine** — diepcustom's real tank / bullet / recoil / collision code at 25 ticks/s. Patches (all marked):
+  headless stepping (`GameServer.step`), `Physics/Params.ts` multipliers, `bans.ts` import split,
+  and a HashGrid fix (it zero-filled a 16.8 MB bitset every tick; 5x faster and now scales across cores).
+- **Domain randomization**, per game: friction ±10%, move speed ±10%, recoil ±15%, bullet speed/damage/
+  penetration/range ±10%, body damage ±10%, reload ±10%, knockback ±15%, regen ±20% (`dr_scale` scales all).
+- **Latency** 0–4 ticks (0–160 ms) per episode, applied to the policy *and* bots.
+- **Observation** limited to the 16:9 screen at the tank's real FOV; Gaussian position noise and random
+  entity drop-out. Self + 8 nearest enemy tanks (class one-hot) + 32 enemy projectiles (with
+  time-to-closest-approach / miss distance) + 16 shapes.
+- **Actions**: 9 move directions × 24 aim angles × fire. Policy acts every 2 ticks (12.5 Hz).
+- **Opponents**: each episode either a scripted bot (random class from 32, build, aim error, preferred range,
+  dodging) or a frozen past snapshot of the agent (pool of 24, 40% current weights).
+- **Rewards** — duel: ±1 win/loss + 0.5 × (damage dealt − damage taken) as health fractions.
+  FFA: 0.5 × Δlog(score) + 0.5 per tank kill − 0.3 × damage taken − 1 on death.
+
+## Build
+
+Default agent build is **5/7/7/0/0/0/7/7** (regen / max HP / body / bullet speed / pen / damage / reload /
+move): a ram Booster. Change `agent_build` / `agent_priority` in `diep_rl/configs.py`.

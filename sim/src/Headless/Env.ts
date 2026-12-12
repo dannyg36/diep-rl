@@ -1,0 +1,420 @@
+/*
+    diep-rl headless layer. Licensed AGPL-3.0 like the rest of diepcustom.
+
+    A batch of headless games stepped in lockstep. Each game has `slots_per_game` player slots;
+    slots [0, learner_slots) are always policy-controlled (the learner), the rest are opponents
+    that are either scripted bots or policy snapshots (chosen per episode with p_scripted).
+*/
+
+import GameServer from "../Game";
+import ArenaEntity, { ArenaState } from "../Native/Arena";
+import ShapeManager from "../Misc/ShapeManager";
+import { PHYSICS_KEYS, PhysicsParams, defaultPhysicsParams } from "../Physics/Params";
+import { Stat } from "../Const/Enums";
+import { HeadlessPlayer } from "./Player";
+import { BotBrain } from "./Bots";
+import {
+    DEFAULT_OPPONENT_TANKS, StatName, defaultBuildFor, defaultPriorityFor, parseBuild, statByName,
+    tanksAvailableAt, upgradePathTo,
+} from "./Tanks";
+import { OBS_DIM, ObsNoise, WorldSnapshot, snapshotWorld, writeObservation } from "./Observation";
+
+export interface RewardConfig {
+    win: number;
+    loss: number;
+    draw: number;
+    damage_dealt: number;
+    damage_taken: number;
+    score: number;
+    kill: number;
+    death: number;
+}
+
+export interface EnvConfig {
+    mode: "duel" | "ffa";
+    num_games: number;
+    slots_per_game: number;
+    learner_slots: number;
+    frame_skip: number;
+    max_game_ticks: number;
+    n_aim: number;
+    p_scripted: number;
+    agent_path: number[];
+    agent_build: string;
+    agent_priority: StatName[];
+    start_level: [number, number];
+    opponent_start_level: [number, number];
+    arena_size: [number, number];
+    shapes: [number, number];
+    spawn_dist: [number, number];
+    opponent_tanks: number[];
+    dr_scale: number;
+    dr_ranges: Partial<Record<keyof PhysicsParams, number>>;
+    latency_ticks: [number, number];
+    obs_noise: number;
+    obs_drop: number;
+    reward: RewardConfig;
+    seed: number;
+}
+
+export const DEFAULT_CONFIG: EnvConfig = {
+    mode: "duel",
+    num_games: 4,
+    slots_per_game: 2,
+    learner_slots: 1,
+    frame_skip: 2,
+    max_game_ticks: 25 * 90,
+    n_aim: 24,
+    p_scripted: 0.5,
+    agent_path: [8, 9, 23], // Flank Guard -> Tri-Angle -> Booster
+    agent_build: "5/7/7/0/0/0/7/7",
+    agent_priority: ["body", "maxhp", "move", "reload", "regen"],
+    start_level: [45, 45],
+    opponent_start_level: [45, 45],
+    arena_size: [2500, 5000],
+    shapes: [0, 25],
+    spawn_dist: [900, 2000],
+    opponent_tanks: DEFAULT_OPPONENT_TANKS,
+    dr_scale: 1.0,
+    dr_ranges: {
+        friction: 0.10, moveSpeed: 0.10, recoil: 0.15, bulletSpeed: 0.10, bulletDamage: 0.10,
+        bulletHealth: 0.10, bulletLife: 0.10, bodyDamage: 0.10, reload: 0.10, knockback: 0.15, regen: 0.20,
+    },
+    latency_ticks: [0, 4],
+    obs_noise: 8,
+    obs_drop: 0.03,
+    reward: { win: 1, loss: -1, draw: 0, damage_dealt: 0.5, damage_taken: 0.5, score: 0.5, kill: 0.5, death: -1 },
+    seed: 0,
+};
+
+/** Per-slot info written each step; meaningful on the step where done=1. */
+export const INFO_DIM = 6; // outcome, score, level, kills, opponent tank id, episode ticks
+
+export const enum Controller { Policy = 0, Scripted = 1 }
+
+interface QueuedAction {
+    at: number;
+    mx: number; my: number;
+    /** Aim as an angle (policy) or a world point (bots, so drones go where they point). */
+    angle: number; aimX: number; aimY: number; world: boolean;
+    fire: boolean;
+}
+
+interface Slot {
+    player: HeadlessPlayer;
+    controller: Controller;
+    brain: BotBrain | null;
+    delay: number;
+    noise: ObsNoise;
+    queue: QueuedAction[];
+    cur: QueuedAction | null;
+    lastMove: number; lastAimCos: number; lastAimSin: number; lastFire: number;
+    epStartTick: number;
+    prevHp: number;
+    prevOppHp: number;
+    prevScore: number;
+    prevKills: number;
+    oppTank: number;
+}
+
+interface GameInstance {
+    game: GameServer;
+    slots: Slot[];
+    startTick: number;
+}
+
+const randRange = ([lo, hi]: [number, number]) => lo + Math.random() * (hi - lo);
+const randInt = ([lo, hi]: [number, number]) => Math.floor(lo + Math.random() * (hi - lo + 1));
+const pick = <T>(xs: T[]): T => xs[Math.floor(Math.random() * xs.length)];
+
+const MOVE_DIRS: [number, number][] = [[0, 0]];
+for (let k = 0; k < 8; ++k) MOVE_DIRS.push([Math.cos(k * Math.PI / 4), Math.sin(k * Math.PI / 4)]);
+
+class CountShapeManager extends ShapeManager {
+    public count = 0;
+    protected get wantedShapes() { return this.count; }
+}
+
+function makeArenaClass(size: number, shapes: number): typeof ArenaEntity {
+    return class HeadlessArena extends ArenaEntity {
+        static override GAMEMODE_ID: string = "headless";
+        protected shapes: ShapeManager = (() => { const m = new CountShapeManager(this); m.count = shapes; return m; })();
+        public constructor(game: GameServer) {
+            super(game);
+            this.state = ArenaState.OPEN;
+            this.bossManager = null;
+            this.updateBounds(size, size);
+            game.enableAchievements = false;
+        }
+    };
+}
+
+export class HeadlessEnv {
+    public cfg: EnvConfig;
+    public games: GameInstance[] = [];
+    public readonly numSlots: number;
+
+    // output buffers
+    public obs: Float32Array;
+    public reward: Float32Array;
+    public info: Float32Array;
+    public done: Uint8Array;
+    public controller: Uint8Array;
+
+    private agentBuild: number[];
+    private agentPriority: Stat[];
+
+    public constructor(cfg: Partial<EnvConfig>) {
+        this.cfg = { ...DEFAULT_CONFIG, ...cfg, reward: { ...DEFAULT_CONFIG.reward, ...(cfg.reward ?? {}) },
+                     dr_ranges: { ...DEFAULT_CONFIG.dr_ranges, ...(cfg.dr_ranges ?? {}) } };
+        if (this.cfg.mode === "duel" && this.cfg.slots_per_game !== 2) throw new Error("duel mode needs slots_per_game = 2");
+        if (this.cfg.learner_slots < 1 || this.cfg.learner_slots > this.cfg.slots_per_game) throw new Error("bad learner_slots");
+        this.numSlots = this.cfg.num_games * this.cfg.slots_per_game;
+        this.obs = new Float32Array(this.numSlots * OBS_DIM);
+        this.reward = new Float32Array(this.numSlots);
+        this.info = new Float32Array(this.numSlots * INFO_DIM);
+        this.done = new Uint8Array(this.numSlots);
+        this.controller = new Uint8Array(this.numSlots);
+        this.agentBuild = parseBuild(this.cfg.agent_build);
+        this.agentPriority = this.cfg.agent_priority.map(statByName);
+    }
+
+    public resetAll() {
+        for (const g of this.games) g.game.dispose();
+        this.games = [];
+        for (let i = 0; i < this.cfg.num_games; ++i) this.games.push(this.newGame());
+        this.reward.fill(0); this.done.fill(0); this.info.fill(0);
+        this.writeAllObs();
+    }
+
+    /** actions: int32 [numSlots * 3] = (move 0..8, aim 0..n_aim-1, fire 0/1). Ignored for scripted slots. */
+    public step(actions: Int32Array) {
+        const cfg = this.cfg, S = cfg.slots_per_game;
+        this.reward.fill(0); this.done.fill(0); this.info.fill(0);
+
+        for (let gi = 0; gi < this.games.length; ++gi) {
+            const inst = this.games[gi];
+            const game = inst.game;
+            const world = snapshotWorld(game);
+
+            // 1) queue this step's decisions
+            for (let s = 0; s < S; ++s) {
+                const slot = inst.slots[s];
+                if (!slot.player.isAlive()) continue;
+                const at = game.tick + 1 + slot.delay;
+                if (slot.controller === Controller.Policy) {
+                    const base = (gi * S + s) * 3;
+                    const mv = clampInt(actions[base], 0, 8), aim = clampInt(actions[base + 1], 0, cfg.n_aim - 1);
+                    const fire = actions[base + 2] > 0;
+                    const angle = (aim / cfg.n_aim) * Math.PI * 2;
+                    slot.queue.push({ at, mx: MOVE_DIRS[mv][0], my: MOVE_DIRS[mv][1], angle, aimX: 0, aimY: 0, world: false, fire });
+                    slot.lastMove = mv; slot.lastAimCos = Math.cos(angle); slot.lastAimSin = Math.sin(angle); slot.lastFire = fire ? 1 : 0;
+                } else {
+                    const d = slot.brain!.decide(game, world, slot.player, cfg.frame_skip);
+                    slot.queue.push({ at, mx: d.mx, my: d.my, angle: 0, aimX: d.aimX, aimY: d.aimY, world: true, fire: d.fire });
+                }
+            }
+
+            // 2) advance frame_skip ticks, applying whatever action has "arrived" at the server
+            for (let k = 0; k < cfg.frame_skip; ++k) {
+                game.step(() => {
+                    for (const slot of inst.slots) {
+                        while (slot.queue.length && slot.queue[0].at <= game.tick) slot.cur = slot.queue.shift()!;
+                        const a = slot.cur;
+                        const p = slot.player;
+                        if (!a || !p.isAlive()) continue;
+                        const t = p.tank!;
+                        const x = t.positionData.values.x, y = t.positionData.values.y;
+                        const ax = a.world ? a.aimX : x + Math.cos(a.angle) * 400;
+                        const ay = a.world ? a.aimY : y + Math.sin(a.angle) * 400;
+                        p.applyInputs(a.mx, a.my, ax, ay, a.fire);
+                    }
+                });
+            }
+            for (const slot of inst.slots) slot.player.progress();
+
+            // 3) rewards, terminations, resets
+            const gameOver = game.tick - inst.startTick >= cfg.max_game_ticks;
+            if (cfg.mode === "duel") this.evalDuel(gi, inst, gameOver);
+            else this.evalFFA(gi, inst, gameOver);
+        }
+
+        this.writeAllObs();
+    }
+
+    // ------------------------------------------------------------------ rewards
+
+    private evalDuel(gi: number, inst: GameInstance, timeout: boolean) {
+        const r = this.cfg.reward;
+        const [a, b] = inst.slots;
+        const alive = [a.player.isAlive(), b.player.isAlive()];
+        const hp = [a.player.healthFrac(), b.player.healthFrac()];
+        const over = timeout || !alive[0] || !alive[1];
+        for (let s = 0; s < 2; ++s) {
+            const me = inst.slots[s], o = 1 - s;
+            const idx = gi * 2 + s;
+            let rew = r.damage_dealt * Math.max(0, me.prevOppHp - hp[o]) - r.damage_taken * Math.max(0, me.prevHp - hp[s]);
+            me.prevHp = hp[s]; me.prevOppHp = hp[o];
+            if (over) {
+                const outcome = alive[s] && !alive[o] ? 1 : !alive[s] && alive[o] ? -1 : 0;
+                rew += outcome > 0 ? r.win : outcome < 0 ? r.loss : r.draw;
+                this.done[idx] = 1;
+                this.writeInfo(idx, outcome, me, inst);
+            }
+            this.reward[idx] = rew;
+        }
+        if (over) {
+            inst.game.dispose();
+            this.games[gi] = this.newGame();
+        }
+    }
+
+    private evalFFA(gi: number, inst: GameInstance, timeout: boolean) {
+        const r = this.cfg.reward, S = this.cfg.slots_per_game;
+        for (let s = 0; s < S; ++s) {
+            const me = inst.slots[s];
+            const idx = gi * S + s;
+            const p = me.player;
+            const alive = p.isAlive();
+            const hp = p.healthFrac();
+            const score = p.score;
+            let rew = r.score * (Math.log1p(Math.max(0, score)) - Math.log1p(Math.max(0, me.prevScore)))
+                    - r.damage_taken * Math.max(0, me.prevHp - hp)
+                    + r.kill * (p.kills - me.prevKills);
+            me.prevHp = hp; me.prevScore = score; me.prevKills = p.kills;
+            if (!alive) rew += r.death;
+            if (!alive || timeout) {
+                this.done[idx] = 1;
+                this.writeInfo(idx, alive ? 0 : -1, me, inst);
+                if (!timeout) inst.slots[s] = this.newSlot(inst.game, s, inst.slots); // respawn
+            }
+            this.reward[idx] = rew;
+        }
+        if (timeout) {
+            inst.game.dispose();
+            this.games[gi] = this.newGame();
+        }
+    }
+
+    private writeInfo(idx: number, outcome: number, slot: Slot, inst: GameInstance) {
+        const o = idx * INFO_DIM;
+        this.info[o] = outcome;
+        this.info[o + 1] = slot.player.score;
+        this.info[o + 2] = slot.player.level;
+        this.info[o + 3] = slot.player.kills;
+        this.info[o + 4] = slot.oppTank;
+        this.info[o + 5] = inst.game.tick - slot.epStartTick;
+    }
+
+    // ------------------------------------------------------------------ construction
+
+    private samplePhysics(): PhysicsParams {
+        const p = defaultPhysicsParams();
+        for (const k of PHYSICS_KEYS) {
+            const range = (this.cfg.dr_ranges[k] ?? 0) * this.cfg.dr_scale;
+            p[k] = 1 + range * (2 * Math.random() - 1);
+        }
+        return p;
+    }
+
+    private newGame(): GameInstance {
+        const cfg = this.cfg;
+        const size = Math.round(randRange(cfg.arena_size));
+        const shapes = randInt(cfg.shapes);
+        const game = new GameServer(makeArenaClass(size, shapes), "headless");
+        game.physics = this.samplePhysics();
+        const inst: GameInstance = { game, slots: [], startTick: game.tick };
+        for (let s = 0; s < cfg.slots_per_game; ++s) inst.slots.push(this.newSlot(game, s, inst.slots));
+        if (cfg.mode === "duel") {
+            inst.slots[0].oppTank = inst.slots[1].player.tank!.currentTank;
+            inst.slots[1].oppTank = inst.slots[0].player.tank!.currentTank;
+            for (let s = 0; s < 2; ++s) inst.slots[s].prevOppHp = inst.slots[1 - s].player.healthFrac();
+        }
+        return inst;
+    }
+
+    private spawnPoint(game: GameServer, s: number, others: Slot[]): [number, number] {
+        const a = game.arena.arenaData.values, margin = 300;
+        const clampX = (x: number) => Math.max(a.leftX + margin, Math.min(a.rightX - margin, x));
+        const clampY = (y: number) => Math.max(a.topY + margin, Math.min(a.bottomY - margin, y));
+        if (this.cfg.mode === "duel" && s === 1 && others[0]?.player.tank) {
+            const t = others[0].player.tank;
+            const x0 = t.positionData.values.x, y0 = t.positionData.values.y;
+            for (let i = 0; i < 20; ++i) {
+                const d = randRange(this.cfg.spawn_dist), ang = Math.random() * Math.PI * 2;
+                const x = clampX(x0 + Math.cos(ang) * d), y = clampY(y0 + Math.sin(ang) * d);
+                if (Math.hypot(x - x0, y - y0) >= this.cfg.spawn_dist[0] * 0.8) return [x, y];
+            }
+            return [clampX(-x0), clampY(-y0)];
+        }
+        if (this.cfg.mode === "duel") {
+            return [clampX(randRange([a.leftX, a.rightX])), clampY(randRange([a.topY, a.bottomY]))];
+        }
+        // FFA: like the engine's findPlayerSpawnLocation (prefer the outer ring, >=1000 from other tanks),
+        // but usable outside a tick (the engine version needs the collision grid).
+        const tanks = others.filter(o => o.player.isAlive()).map(o => o.player.tank!.positionData.values);
+        let best: [number, number] = [0, 0], bestD = -1;
+        for (let i = 0; i < 30; ++i) {
+            const x = clampX(randRange([a.leftX, a.rightX])), y = clampY(randRange([a.topY, a.bottomY]));
+            if (i < 20 && Math.max(Math.abs(x), Math.abs(y)) < a.rightX / 2) continue;
+            const d = tanks.reduce((m, t) => Math.min(m, Math.hypot(t.x - x, t.y - y)), Infinity);
+            if (d >= 1000) return [x, y];
+            if (d > bestD) { bestD = d; best = [x, y]; }
+        }
+        return best;
+    }
+
+    private newSlot(game: GameServer, s: number, others: Slot[]): Slot {
+        const cfg = this.cfg;
+        const isLearner = s < cfg.learner_slots;
+        const controller = isLearner || Math.random() >= cfg.p_scripted ? Controller.Policy : Controller.Scripted;
+        const player = new HeadlessPlayer(game);
+        const [x, y] = this.spawnPoint(game, s, others);
+        let brain: BotBrain | null = null;
+
+        if (controller === Controller.Policy) {
+            const level = randInt(isLearner ? cfg.start_level : cfg.opponent_start_level);
+            player.spawn({ level, path: cfg.agent_path, build: this.agentBuild, priority: this.agentPriority, x, y, name: "agent" });
+        } else {
+            const level = randInt(cfg.opponent_start_level);
+            const tankId = pick(cfg.mode === "duel" ? cfg.opponent_tanks : tanksAvailableAt(level, cfg.opponent_tanks));
+            player.spawn({ level, path: upgradePathTo(tankId), build: parseBuild(defaultBuildFor(tankId)),
+                           priority: defaultPriorityFor(tankId), x, y, name: "bot" });
+            brain = BotBrain.random(tankId);
+        }
+
+        return {
+            player, controller, brain,
+            delay: randInt(cfg.latency_ticks),
+            noise: { posSigma: Math.random() * cfg.obs_noise, dropProb: Math.random() * cfg.obs_drop },
+            queue: [], cur: null,
+            lastMove: 0, lastAimCos: 1, lastAimSin: 0, lastFire: 0,
+            epStartTick: game.tick,
+            prevHp: player.healthFrac(), prevOppHp: 1, prevScore: player.score, prevKills: 0,
+            oppTank: -1,
+        };
+    }
+
+    private writeAllObs() {
+        const S = this.cfg.slots_per_game;
+        for (let gi = 0; gi < this.games.length; ++gi) {
+            const inst = this.games[gi];
+            const world: WorldSnapshot = snapshotWorld(inst.game);
+            const timeLeft = 1 - (inst.game.tick - inst.startTick) / this.cfg.max_game_ticks;
+            for (let s = 0; s < S; ++s) {
+                const slot = inst.slots[s];
+                const idx = gi * S + s;
+                this.controller[idx] = slot.controller;
+                writeObservation(inst.game, world, slot.player, slot.noise, {
+                    lastMove: slot.lastMove, lastAimCos: slot.lastAimCos, lastAimSin: slot.lastAimSin,
+                    lastFire: slot.lastFire, timeLeftFrac: timeLeft,
+                }, this.obs, idx * OBS_DIM);
+            }
+        }
+    }
+}
+
+function clampInt(v: number, lo: number, hi: number) {
+    v = v | 0;
+    return v < lo ? lo : v > hi ? hi : v;
+}

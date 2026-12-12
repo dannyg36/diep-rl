@@ -1,0 +1,9 @@
+[project]
+name = "diep-rl"
+version = "0.1.0"
+description = "PPO self-play Booster agent on headless diepcustom"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.26", "torch>=2.3"]
+
+[tool.setuptools]
+packages = ["diep_rl"]

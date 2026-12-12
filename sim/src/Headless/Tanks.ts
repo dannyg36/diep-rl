@@ -1,0 +1,140 @@
+/*
+    diep-rl headless layer. Licensed AGPL-3.0 like the rest of diepcustom.
+
+    Tank classes, stat builds and bot archetypes.
+*/
+
+import { Stat, StatCount, Tank } from "../Const/Enums";
+import { getTankById } from "../Const/TankDefinitions";
+import type { CameraEntity } from "../Native/Camera";
+
+/** Number of tank ids used for one-hot encodings (ids 0..55 in TankDefinitions.json). */
+export const NUM_TANK_IDS = 56;
+
+/**
+ * Display-order stat names, as shown in the in-game upgrade panel:
+ * Health Regen / Max Health / Body Damage / Bullet Speed / Bullet Penetration / Bullet Damage / Reload / Movement Speed
+ */
+export const DISPLAY_STATS = ["regen", "maxhp", "body", "bspeed", "pen", "damage", "reload", "move"] as const;
+export type StatName = typeof DISPLAY_STATS[number];
+
+/** Display index -> engine Stat enum (the engine stores stats in reverse display order). */
+export const displayToStat = (i: number): Stat => (7 - i) as Stat;
+export const statByName = (name: StatName): Stat => displayToStat(DISPLAY_STATS.indexOf(name));
+
+/** Parses a "5/7/7/0/0/0/7/7" display-order build into per-Stat target levels. */
+export function parseBuild(build: string): number[] {
+    const parts = build.split("/").map(n => parseInt(n, 10));
+    if (parts.length !== 8 || parts.some(n => !Number.isFinite(n) || n < 0)) throw new Error("Bad build string: " + build);
+    const target = new Array(StatCount).fill(0);
+    for (let i = 0; i < 8; ++i) target[displayToStat(i)] = parts[i];
+    return target;
+}
+
+/**
+ * Spends available stat points: one point at a time, round-robin over `priority`,
+ * never exceeding min(target, limit). Leftover points go to `priority` stats up to their limit.
+ */
+export class StatAllocator {
+    private cursor = 0;
+    public constructor(public target: number[], public priority: Stat[]) {}
+
+    public spend(camera: CameraEntity) {
+        const levels = camera.cameraData.values.statLevels.values;
+        const limits = camera.cameraData.values.statLimits.values;
+        let guard = 64;
+        while (camera.cameraData.values.statsAvailable > 0 && guard-- > 0) {
+            let chosen = -1;
+            for (let k = 0; k < this.priority.length; ++k) {
+                const s = this.priority[(this.cursor + k) % this.priority.length];
+                if (levels[s] < Math.min(this.target[s], limits[s])) {
+                    chosen = s;
+                    this.cursor = (this.cursor + k + 1) % this.priority.length;
+                    break;
+                }
+            }
+            if (chosen === -1) {
+                // targets met: overflow into anything still below its limit, priority stats first
+                const order = [...this.priority, ...Array.from({ length: StatCount }, (_, i) => i as Stat)];
+                for (const s of order) if (levels[s] < limits[s]) { chosen = s; break; }
+            }
+            if (chosen === -1) break;
+            camera.addStat(chosen as Stat, 1);
+            camera.cameraData.statsAvailable -= 1;
+        }
+    }
+}
+
+/** Upstream enum says Landmine = 37, but its definition lives at id 38 in TankDefinitions.json. */
+export const LANDMINE_ID = 38;
+
+export type Archetype = "gunner" | "sniper" | "rammer" | "thruster" | "drone" | "trapper";
+
+export const BUILD_BULLET = "0/2/3/7/7/7/7/0";
+export const BUILD_RAM = "5/7/7/0/0/0/7/7";
+export const BUILD_SMASHER = "10/10/10/0/0/0/0/3";
+export const BUILD_DRONE = "0/3/0/7/7/7/7/2";
+
+/** Archetype and stat build per tank class for scripted bots. Anything unlisted is a "gunner". */
+const ARCHETYPES: Partial<Record<number, Archetype>> = {
+    [Tank.Sniper]: "sniper", [Tank.Assassin]: "sniper", [Tank.Stalker]: "sniper", [Tank.Ranger]: "sniper",
+    [Tank.Hunter]: "sniper", [Tank.Predator]: "sniper", [Tank.Streamliner]: "sniper",
+    [Tank.Smasher]: "rammer", [Tank.Spike]: "rammer", [Tank.AutoSmasher]: "rammer", [LANDMINE_ID]: "rammer",
+    [Tank.TriAngle]: "thruster", [Tank.Booster]: "thruster", [Tank.Fighter]: "thruster",
+    [Tank.Overseer]: "drone", [Tank.Overlord]: "drone", [Tank.Necromancer]: "drone", [Tank.Manager]: "drone",
+    [Tank.Factory]: "drone", [Tank.Battleship]: "drone", [Tank.Overtrapper]: "drone",
+    [Tank.Trapper]: "trapper", [Tank.MegaTrapper]: "trapper", [Tank.TriTrapper]: "trapper",
+    [Tank.GunnerTrapper]: "trapper", [Tank.AutoTrapper]: "trapper",
+};
+
+export function archetypeOf(tank: number): Archetype {
+    return ARCHETYPES[tank] ?? "gunner";
+}
+
+export function defaultBuildFor(tank: number): string {
+    const a = archetypeOf(tank);
+    if (a === "rammer") return BUILD_SMASHER;
+    if (a === "thruster") return BUILD_RAM;
+    if (a === "drone") return BUILD_DRONE;
+    return BUILD_BULLET;
+}
+
+/** Stat priority used when levelling a bot (rammers want body first, shooters want reload/damage). */
+export function defaultPriorityFor(tank: number): Stat[] {
+    const a = archetypeOf(tank);
+    if (a === "rammer" || a === "thruster") return ["body", "maxhp", "move", "reload", "regen"].map(n => statByName(n as StatName));
+    return ["reload", "damage", "pen", "bspeed", "maxhp", "body", "move", "regen"].map(n => statByName(n as StatName));
+}
+
+/** Opponent classes for scripted bots: the level-45 classes people actually play, plus a few tier-3s. */
+export const DEFAULT_OPPONENT_TANKS: number[] = [
+    Tank.PentaShot, Tank.Triplet, Tank.SpreadShot, Tank.OctoTank, Tank.TripleTwin, Tank.Sprayer,
+    Tank.AutoGunner, Tank.Stalker, Tank.Ranger, Tank.Predator, Tank.Annihilator, Tank.Hybrid,
+    Tank.Booster, Tank.Fighter, Tank.Spike, Tank.AutoSmasher, LANDMINE_ID,
+    Tank.Overlord, Tank.Manager, Tank.Factory, Tank.Necromancer, Tank.Battleship,
+    Tank.MegaTrapper, Tank.TriTrapper, Tank.Overtrapper, Tank.GunnerTrapper,
+    Tank.Auto5, Tank.Streamliner, Tank.Skimmer, Tank.Rocketeer, Tank.Destroyer, Tank.Gunner,
+];
+
+/** Tanks a bot can be at a given level (FFA): the listed opponents whose level requirement is met. */
+export function tanksAvailableAt(level: number, pool: number[]): number[] {
+    const ok = pool.filter(id => (getTankById(id)?.levelRequirement ?? 99) <= level);
+    return ok.length ? ok : [Tank.Basic];
+}
+
+/** Upgrade path (list of tank ids) from Basic to `target`, following each definition's `upgrades` list. */
+export function upgradePathTo(target: number): number[] {
+    const path: number[] = [];
+    const dfs = (id: number): boolean => {
+        if (id === target) return true;
+        const def = getTankById(id);
+        if (!def) return false;
+        for (const next of def.upgrades) {
+            path.push(next);
+            if (dfs(next)) return true;
+            path.pop();
+        }
+        return false;
+    };
+    return dfs(Tank.Basic) ? path : [];
+}

@@ -1,0 +1,238 @@
+"""PPO with a self-play opponent pool.
+
+    python -m diep_rl.train --preset duel --workers 20 --run duel1
+    python -m diep_rl.train --preset ffa  --workers 20 --run ffa1 --init runs/duel1/latest.pt
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import random
+import time
+from collections import defaultdict, deque
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from .configs import PRESETS
+from .model import Policy
+from .vecenv import DiepVecEnv
+
+
+def parse_args():
+    p = argparse.ArgumentParser()
+    p.add_argument("--preset", default="duel", choices=list(PRESETS))
+    p.add_argument("--set", action="append", default=[], help='env override, JSON value: --set p_scripted=0.7')
+    p.add_argument("--run", default=None)
+    p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--pin-cpus", action="store_true", help="pin worker i to CPU i (Linux taskset)")
+    p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    p.add_argument("--total-steps", type=float, default=2e8, help="learner env steps")
+    p.add_argument("--rollout", type=int, default=128)
+    p.add_argument("--epochs", type=int, default=4)
+    p.add_argument("--minibatches", type=int, default=8)
+    p.add_argument("--lr", type=float, default=3e-4)
+    p.add_argument("--gamma", type=float, default=0.995)
+    p.add_argument("--gae", type=float, default=0.95)
+    p.add_argument("--clip", type=float, default=0.2)
+    p.add_argument("--ent", type=float, default=0.01)
+    p.add_argument("--vf", type=float, default=0.5)
+    p.add_argument("--max-grad", type=float, default=0.5)
+    p.add_argument("--target-kl", type=float, default=0.03, help="stop the PPO epoch loop early past this approx KL")
+    p.add_argument("--hidden", type=int, default=256)
+    p.add_argument("--init", default=None, help="checkpoint to start from (e.g. duel -> ffa)")
+    p.add_argument("--snapshot-every", type=int, default=25, help="updates between opponent-pool snapshots")
+    p.add_argument("--pool-size", type=int, default=24)
+    p.add_argument("--p-latest", type=float, default=0.4, help="chance a policy opponent is the current weights")
+    p.add_argument("--save-every", type=int, default=50)
+    p.add_argument("--seed", type=int, default=0)
+    return p.parse_args()
+
+
+class OpponentPool:
+    """Frozen past versions of the learner. Index 0 is always a copy of the current weights."""
+
+    def __init__(self, learner: Policy, size: int, p_latest: float):
+        self.models = [copy.deepcopy(learner).eval()]
+        self.size, self.p_latest = size, p_latest
+
+    def refresh_latest(self, learner):
+        self.models[0].load_state_dict(learner.state_dict())
+
+    def add(self, learner):
+        m = copy.deepcopy(learner).eval()
+        self.models.append(m)
+        if len(self.models) - 1 > self.size:
+            # keep the oldest snapshot as a fixed anchor, drop the second oldest
+            del self.models[2 if len(self.models) > 2 else 1]
+
+    def sample(self) -> int:
+        if len(self.models) == 1 or random.random() < self.p_latest:
+            return 0
+        return random.randrange(1, len(self.models))
+
+
+def main():
+    args = parse_args()
+    random.seed(args.seed); np.random.seed(args.seed); torch.manual_seed(args.seed)
+    cfg = copy.deepcopy(PRESETS[args.preset])
+    for kv in args.set:
+        k, v = kv.split("=", 1)
+        cfg[k] = json.loads(v)
+
+    run = Path("runs") / (args.run or f"{args.preset}_{time.strftime('%m%d_%H%M%S')}")
+    run.mkdir(parents=True, exist_ok=True)
+    env = DiepVecEnv(args.workers, cfg, seed=args.seed, pin_cpus=args.pin_cpus)
+    (run / "config.json").write_text(json.dumps({"args": vars(args), "env": env.spec["config"]}, indent=2))
+    dev = torch.device(args.device)
+
+    policy = Policy(env.spec["layout"], env.n_move, env.n_aim, hidden=args.hidden).to(dev)
+    start_update = 0
+    if args.init:
+        ck = torch.load(args.init, map_location=dev)
+        policy.load_state_dict(ck["model"])
+        print(f"initialised from {args.init}")
+    opt = torch.optim.Adam(policy.parameters(), lr=args.lr, eps=1e-5)
+    pool = OpponentPool(policy, args.pool_size, args.p_latest)
+
+    N = env.num_slots
+    L = np.nonzero(env.is_learner)[0]
+    O = np.nonzero(~env.is_learner)[0]
+    NL, T, D = len(L), args.rollout, env.obs_dim
+    print(f"{args.workers} workers, {N} slots ({NL} learner), obs_dim {D}, device {dev}, run {run}")
+
+    obs_buf = torch.zeros(T, NL, D, device=dev)
+    act_buf = torch.zeros(T, NL, 3, dtype=torch.long, device=dev)
+    logp_buf = torch.zeros(T, NL, device=dev)
+    val_buf = torch.zeros(T, NL, device=dev)
+    rew_buf = torch.zeros(T, NL, device=dev)
+    done_buf = torch.zeros(T, NL, device=dev)
+
+    obs, ctrl = env.reset()
+    opp_model = np.full(N, -1)
+    opp_model[O] = [pool.sample() for _ in O]
+    # what was each learner slot's opponent this episode? (duel only: slot i+1)
+    duel = cfg["mode"] == "duel"
+    opp_scripted = ctrl[L + 1].copy() if duel else None
+    ep_ret = np.zeros(NL)
+    stats = defaultdict(lambda: deque(maxlen=500))
+    by_tank = defaultdict(lambda: deque(maxlen=100))
+
+    num_updates = int(args.total_steps // (T * NL))
+    global_step = 0
+    t_start = time.time()
+    for update in range(start_update, num_updates):
+        t0 = time.time()
+        env_time = 0.0
+        for t in range(T):
+            obs_t = torch.from_numpy(obs).to(dev)
+            actions = np.zeros((N, 3), np.int32)
+            with torch.no_grad():
+                a, logp, v = policy.act(obs_t[L])
+                actions[L] = a.cpu().numpy()
+                # policy-controlled opponents, grouped by which snapshot they use
+                for mi in np.unique(opp_model[O]):
+                    idx = O[(opp_model[O] == mi) & (ctrl[O] == 0)]
+                    if len(idx):
+                        actions[idx] = pool.models[mi].act(obs_t[idx], with_value=False)[0].cpu().numpy()
+            obs_buf[t] = obs_t[L]; act_buf[t] = a; logp_buf[t] = logp; val_buf[t] = v
+
+            te = time.time()
+            obs, rew, info, done, ctrl = env.step(actions)
+            env_time += time.time() - te
+            rew_buf[t] = torch.from_numpy(rew[L]).to(dev)
+            done_buf[t] = torch.from_numpy(done[L].astype(np.float32)).to(dev)
+            ep_ret += rew[L]
+            for j in np.nonzero(done[L])[0]:
+                i = L[j]
+                outcome = info[i, 0]
+                stats["return"].append(ep_ret[j]); ep_ret[j] = 0
+                stats["ep_len_s"].append(info[i, 5] / 25)
+                if duel:
+                    kind = "bot" if opp_scripted[j] else "self"
+                    stats[f"win_{kind}"].append(outcome > 0)
+                    stats[f"loss_{kind}"].append(outcome < 0)
+                    if opp_scripted[j]:
+                        by_tank[int(info[i, 4])].append(outcome > 0)
+                else:
+                    stats["score"].append(info[i, 1]); stats["level"].append(info[i, 2]); stats["kills"].append(info[i, 3])
+            # new episodes: reassign snapshot opponents
+            for i in O[done[O] == 1]:
+                opp_model[i] = pool.sample()
+            if duel:
+                opp_scripted = np.where(done[L] == 1, ctrl[L + 1], opp_scripted)
+            global_step += NL
+
+        # ---- GAE
+        with torch.no_grad():
+            next_v = policy.act(torch.from_numpy(obs).to(dev)[L])[2]
+            adv = torch.zeros_like(rew_buf)
+            last = torch.zeros(NL, device=dev)
+            for t in reversed(range(T)):
+                nv = next_v if t == T - 1 else val_buf[t + 1]
+                nonterm = 1.0 - done_buf[t]
+                delta = rew_buf[t] + args.gamma * nv * nonterm - val_buf[t]
+                last = delta + args.gamma * args.gae * nonterm * last
+                adv[t] = last
+            ret = adv + val_buf
+
+        # ---- PPO update
+        b_obs, b_act = obs_buf.reshape(-1, D), act_buf.reshape(-1, 3)
+        b_logp, b_adv, b_ret, b_val = logp_buf.reshape(-1), adv.reshape(-1), ret.reshape(-1), val_buf.reshape(-1)
+        B = b_obs.shape[0]
+        mb = B // args.minibatches
+        clipfracs, approx_kl = [], 0.0
+        for _ in range(args.epochs):
+            if approx_kl > args.target_kl:
+                break
+            perm = torch.randperm(B, device=dev)
+            for s in range(0, B, mb):
+                i = perm[s:s + mb]
+                logp, ent, v = policy.evaluate(b_obs[i], b_act[i])
+                ratio = (logp - b_logp[i]).exp()
+                a_ = b_adv[i]
+                a_ = (a_ - a_.mean()) / (a_.std() + 1e-8)
+                pg = torch.max(-a_ * ratio, -a_ * ratio.clamp(1 - args.clip, 1 + args.clip)).mean()
+                v_clip = b_val[i] + (v - b_val[i]).clamp(-args.clip, args.clip)
+                vl = 0.5 * torch.max((v - b_ret[i]) ** 2, (v_clip - b_ret[i]) ** 2).mean()
+                loss = pg + args.vf * vl - args.ent * ent.mean()
+                opt.zero_grad()
+                loss.backward()
+                torch.nn.utils.clip_grad_norm_(policy.parameters(), args.max_grad)
+                opt.step()
+                clipfracs.append(((ratio - 1).abs() > args.clip).float().mean().item())
+                with torch.no_grad():
+                    approx_kl = ((ratio - 1) - (logp - b_logp[i])).mean().item()
+
+        pool.refresh_latest(policy)
+        if (update + 1) % args.snapshot_every == 0:
+            pool.add(policy)
+        if (update + 1) % args.save_every == 0 or update == num_updates - 1:
+            ck = {"model": policy.state_dict(), "layout": env.spec["layout"], "n_move": env.n_move,
+                  "n_aim": env.n_aim, "hidden": args.hidden, "env": env.spec["config"], "update": update + 1,
+                  "global_step": global_step}
+            torch.save(ck, run / "latest.pt")
+            torch.save(ck, run / f"ckpt_{update + 1:06d}.pt")
+
+        dt = time.time() - t0
+        line = {"update": update + 1, "steps": global_step, "sps": int(T * NL / dt), "env_frac": round(env_time / dt, 2),
+                "loss_pi": round(pg.item(), 4), "loss_v": round(vl.item(), 4), "entropy": round(ent.mean().item(), 3),
+                "clipfrac": round(float(np.mean(clipfracs)), 3), "kl": round(approx_kl, 4), "pool": len(pool.models) - 1,
+                "elapsed_min": round((time.time() - t_start) / 60, 1)}
+        for k, q in stats.items():
+            if len(q):
+                line[k] = round(float(np.mean(q)), 3)
+        if by_tank and (update + 1) % 10 == 0:
+            line["win_vs_bot_by_tank"] = {k: round(float(np.mean(v)), 2) for k, v in sorted(by_tank.items()) if len(v) >= 5}
+        print(json.dumps(line), flush=True)
+        with open(run / "log.jsonl", "a") as f:
+            f.write(json.dumps(line) + "\n")
+
+    env.close()
+
+
+if __name__ == "__main__":
+    main()

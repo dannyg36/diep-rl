@@ -1,0 +1,65 @@
+"""Env presets. Anything not set here uses the defaults in sim/src/Headless/Env.ts."""
+
+TPS = 25  # server ticks per second
+
+BOOSTER_PATH = [8, 9, 23]  # Flank Guard -> Tri-Angle -> Booster
+
+PENTA_SHOT = 14
+# Scripted-bot classes (same as Env.ts DEFAULT_OPPONENT_TANKS). Landmine is id 38 (the engine enum says 37).
+OPPONENT_TANKS = [14, 2, 42, 5, 18, 29, 39, 21, 22, 28, 49, 25, 23, 24, 51, 50, 38,
+                  12, 26, 52, 17, 48, 34, 35, 33, 32, 40, 43, 54, 55, 10, 20]
+# Rikhil's agent is a Penta Shot: make ~1 in 5 bot opponents Penta Shot.
+DUEL_OPPONENTS = OPPONENT_TANKS + [PENTA_SHOT] * 7
+
+# Standard FFA map: 22300 x 22300 with 1000 shapes (~2 shapes per million square units). Simulating all of it is
+# ~20x slower, and only the patch around the fight matters, so duels use a 6000-9000 patch at the same density.
+
+# Stage 1: 1v1 at level 45 (the match format), standard-map shape density. Opponent = scripted bot (random class/build/skill) or a past snapshot of us.
+DUEL = dict(
+    mode="duel",
+    num_games=16,
+    slots_per_game=2,
+    learner_slots=1,
+    frame_skip=2,
+    max_game_ticks=TPS * 90,
+    p_scripted=0.5,
+    agent_path=BOOSTER_PATH,
+    agent_build="5/7/7/0/0/0/7/7",
+    agent_priority=["body", "maxhp", "move", "reload", "regen"],
+    start_level=[45, 45],
+    opponent_start_level=[45, 45],
+    arena_size=[6000, 9000],
+    shapes=[70, 165],
+    spawn_dist=[900, 5000],  # sometimes off-screen, so the agent learns to find the opponent
+    opponent_tanks=DUEL_OPPONENTS,
+    dr_scale=1.0,
+    latency_ticks=[0, 4],
+    obs_noise=8,
+    obs_drop=0.03,
+    reward=dict(win=1, loss=-1, draw=0, damage_dealt=0.5, damage_taken=0.5),
+)
+
+# Stage 2: FFA. Several tanks, shapes, everyone spawns at a random level and levels up through the path.
+FFA = dict(
+    mode="ffa",
+    num_games=4,
+    slots_per_game=8,
+    learner_slots=2,
+    frame_skip=2,
+    max_game_ticks=TPS * 60 * 8,
+    p_scripted=0.6,
+    agent_path=BOOSTER_PATH,
+    agent_build="5/7/7/0/0/0/7/7",
+    agent_priority=["body", "maxhp", "move", "reload", "regen"],
+    start_level=[1, 45],
+    opponent_start_level=[1, 45],
+    arena_size=[6000, 9000],
+    shapes=[150, 320],
+    dr_scale=1.0,
+    latency_ticks=[0, 4],
+    obs_noise=8,
+    obs_drop=0.03,
+    reward=dict(score=0.5, damage_taken=0.3, kill=0.5, death=-1),
+)
+
+PRESETS = {"duel": DUEL, "ffa": FFA}

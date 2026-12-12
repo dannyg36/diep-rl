@@ -1,0 +1,159 @@
+/*
+    diep-rl live mode. Licensed AGPL-3.0 like the rest of diepcustom.
+
+    Runs the normal diepcustom server (web client + websocket on PORT, default 8080) and adds an
+    agent port (AGENT_PORT, default 8091) where trained policies control tanks in the live games.
+
+    Agent protocol (TCP). Client -> server frames: u32 length (LE, type byte + payload) | u8 type | payload
+      1 JOIN    UTF-8 JSON { gamemode?: "ffa", name?, level?: 45, path?: number[], build?: string, priority?: string[], x?, y? }
+      3 ACTION  int32[3] = move 0..8, aim 0..n_aim-1, fire 0/1   (held until the next ACTION)
+    Server -> client, every tick while joined: u32 length | u8 alive | u32 tick | f32[OBS_DIM] observation
+    After a frame with alive = 0 the tank is gone; send JOIN again to respawn.
+*/
+
+import * as net from "net";
+import "../index"; // starts the regular server (games are created once it is listening)
+import GameServer from "../Game";
+import { HeadlessPlayer } from "./Player";
+import { OBS_DIM, snapshotWorld, writeObservation } from "./Observation";
+import { StatName, parseBuild, statByName } from "./Tanks";
+
+const AGENT_PORT = parseInt(process.env.AGENT_PORT || "8091");
+const AGENT_HOST = process.env.AGENT_HOST || "127.0.0.1";
+const N_AIM = parseInt(process.env.N_AIM || "24");
+
+interface JoinRequest {
+    gamemode?: string;
+    name?: string;
+    level?: number;
+    path?: number[];
+    build?: string;
+    priority?: StatName[];
+    /** Optional fixed spawn point (otherwise a random one, like a normal player). */
+    x?: number;
+    y?: number;
+}
+
+const MOVE_DIRS: [number, number][] = [[0, 0]];
+for (let k = 0; k < 8; ++k) MOVE_DIRS.push([Math.cos(k * Math.PI / 4), Math.sin(k * Math.PI / 4)]);
+
+class AgentSession {
+    private player: HeadlessPlayer | null = null;
+    private game: GameServer | null = null;
+    private pendingJoin: JoinRequest | null = null;
+    private action = { move: 0, aim: 0, fire: false };
+    private obs = new Float32Array(OBS_DIM);
+    private wasAlive = false;
+    private readonly pre = () => this.preEntity();
+    private readonly post = () => this.postTick();
+
+    public constructor(private sock: net.Socket) {}
+
+    public join(req: JoinRequest) {
+        this.detach();
+        const mode = req.gamemode ?? "ffa";
+        const game = GameServer.games.find(g => g.gamemode === mode);
+        if (!game) throw new Error(`no game "${mode}" (have: ${GameServer.games.map(g => g.gamemode).join(", ")})`);
+        this.game = game;
+        this.pendingJoin = req;
+        game.preEntityHooks.push(this.pre);
+        game.postTickHooks.push(this.post);
+        console.log(`[agent] ${req.name ?? "agent"} joining ${mode}`);
+    }
+
+    public setAction(move: number, aim: number, fire: number) {
+        this.action.move = Math.max(0, Math.min(8, move | 0));
+        this.action.aim = ((aim | 0) % N_AIM + N_AIM) % N_AIM;
+        this.action.fire = fire > 0;
+    }
+
+    private preEntity() {
+        const game = this.game!;
+        if (this.pendingJoin) {
+            if (!game.arena.isOpen()) return; // wait out the lobby countdown
+            const req = this.pendingJoin;
+            this.pendingJoin = null;
+            // Spawn here: the collision grid is unlocked between preTick and the entity tick.
+            const { x, y } = (typeof req.x === "number" && typeof req.y === "number") ? { x: req.x, y: req.y } : game.arena.findPlayerSpawnLocation();
+            this.player = new HeadlessPlayer(game);
+            this.player.spawn({
+                level: req.level ?? 45,
+                path: req.path ?? [8, 9, 23],
+                build: parseBuild(req.build ?? "5/7/7/0/0/0/7/7"),
+                priority: (req.priority ?? ["body", "maxhp", "move", "reload", "regen"]).map(statByName),
+                x, y, name: req.name ?? "agent",
+            });
+            this.action = { move: 0, aim: 0, fire: false };
+        }
+        const p = this.player;
+        if (!p || !p.isAlive()) return;
+        const t = p.tank!;
+        const ang = (this.action.aim / N_AIM) * Math.PI * 2;
+        const [mx, my] = MOVE_DIRS[this.action.move];
+        p.applyInputs(mx, my, t.positionData.values.x + Math.cos(ang) * 400, t.positionData.values.y + Math.sin(ang) * 400, this.action.fire);
+    }
+
+    private postTick() {
+        const p = this.player, game = this.game!;
+        if (!p) return;
+        p.progress();
+        const alive = p.isAlive();
+        writeObservation(game, snapshotWorld(game), p, { posSigma: 0, dropProb: 0 }, {
+            lastMove: this.action.move,
+            lastAimCos: Math.cos((this.action.aim / N_AIM) * Math.PI * 2),
+            lastAimSin: Math.sin((this.action.aim / N_AIM) * Math.PI * 2),
+            lastFire: this.action.fire ? 1 : 0,
+            timeLeftFrac: 1, // no time limit live; training episodes start at 1
+        }, this.obs, 0);
+        const body = Buffer.allocUnsafe(1 + 4 + OBS_DIM * 4);
+        body.writeUInt8(alive ? 1 : 0, 0);
+        body.writeUInt32LE(game.tick >>> 0, 1);
+        Buffer.from(this.obs.buffer).copy(body, 5);
+        const head = Buffer.allocUnsafe(4);
+        head.writeUInt32LE(body.length, 0);
+        if (!this.sock.destroyed) this.sock.write(Buffer.concat([head, body]));
+        if (!alive && this.wasAlive) {
+            console.log(`[agent] ${p.tank?.nameData.values.name ?? "agent"} died`);
+            this.player = null;
+            this.detach();
+        }
+        this.wasAlive = alive;
+    }
+
+    public detach() {
+        if (this.game) {
+            const g = this.game;
+            g.preEntityHooks = g.preEntityHooks.filter(h => h !== this.pre);
+            g.postTickHooks = g.postTickHooks.filter(h => h !== this.post);
+        }
+        if (this.player?.tank && this.player.isAlive()) this.player.tank.destroy();
+        this.player = null;
+        this.wasAlive = false;
+    }
+}
+
+const server = net.createServer(sock => {
+    sock.setNoDelay(true);
+    const session = new AgentSession(sock);
+    let buf = Buffer.alloc(0);
+    sock.on("data", (chunk: Buffer) => {
+        buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
+        while (buf.length >= 4) {
+            const len = buf.readUInt32LE(0);
+            if (buf.length < 4 + len) break;
+            const type = buf[4];
+            const payload = buf.subarray(5, 4 + len);
+            buf = buf.subarray(4 + len);
+            try {
+                if (type === 1) session.join(JSON.parse(payload.toString("utf8")));
+                else if (type === 3) session.setAction(payload.readInt32LE(0), payload.readInt32LE(4), payload.readInt32LE(8));
+            } catch (e) {
+                console.log("[agent] bad message:", (e as Error).message);
+            }
+        }
+    });
+    const bye = () => session.detach();
+    sock.on("close", bye);
+    sock.on("error", bye);
+});
+server.listen(AGENT_PORT, AGENT_HOST, () => console.log(`[agent] agent port listening on ${AGENT_HOST}:${AGENT_PORT}`));

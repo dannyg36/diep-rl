@@ -1,0 +1,83 @@
+"""Evaluate a checkpoint in 1v1s.
+
+    python -m diep_rl.evaluate runs/duel1/latest.pt --episodes 400            # vs scripted bots, per class
+    python -m diep_rl.evaluate runs/duel1/latest.pt --vs runs/duel1/ckpt_000500.pt   # head to head
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+from collections import defaultdict
+
+import numpy as np
+import torch
+
+from .configs import DUEL
+from .model import Policy
+from .vecenv import DiepVecEnv
+
+TANK_NAMES = {0: "Tank", 2: "Triplet", 5: "Octo Tank", 10: "Destroyer", 12: "Overlord", 14: "Penta Shot",
+              17: "Necromancer", 18: "Triple Twin", 20: "Gunner", 21: "Stalker", 22: "Ranger", 23: "Booster",
+              24: "Fighter", 25: "Hybrid", 26: "Manager", 28: "Predator", 29: "Sprayer", 32: "Gunner Trapper",
+              33: "Overtrapper", 34: "Mega Trapper", 35: "Tri-Trapper", 38: "Landmine", 39: "Auto Gunner",
+              40: "Auto 5", 42: "Spread Shot", 43: "Streamliner", 48: "Battleship", 49: "Annihilator",
+              50: "Auto Smasher", 51: "Spike", 52: "Factory", 54: "Skimmer", 55: "Rocketeer"}
+
+
+def load(path, dev):
+    ck = torch.load(path, map_location=dev)
+    m = Policy(ck["layout"], ck["n_move"], ck["n_aim"], hidden=ck["hidden"]).to(dev)
+    m.load_state_dict(ck["model"])
+    return m.eval(), ck
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("ckpt")
+    p.add_argument("--vs", default=None, help="second checkpoint for a head-to-head")
+    p.add_argument("--episodes", type=int, default=400)
+    p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--games", type=int, default=16)
+    p.add_argument("--randomize", action="store_true", help="keep physics/latency/noise randomization on")
+    p.add_argument("--deterministic", action="store_true")
+    p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    a = p.parse_args()
+    dev = torch.device(a.device)
+
+    me, ck = load(a.ckpt, dev)
+    cfg = copy.deepcopy(ck.get("env", DUEL))
+    cfg.update(mode="duel", slots_per_game=2, learner_slots=1, num_games=a.games,
+               p_scripted=0.0 if a.vs else 1.0)
+    if not a.randomize:
+        cfg.update(dr_scale=0.0, latency_ticks=[2, 2], obs_noise=0, obs_drop=0)
+    opp = load(a.vs, dev)[0] if a.vs else None
+
+    env = DiepVecEnv(a.workers, cfg, seed=12345)
+    obs, ctrl = env.reset()
+    L = np.nonzero(env.is_learner)[0]
+    results, by_tank = [], defaultdict(list)
+    while len(results) < a.episodes:
+        x = torch.from_numpy(obs).to(dev)
+        act = np.zeros((env.num_slots, 3), np.int32)
+        with torch.no_grad():
+            act[L] = me.act(x[L], deterministic=a.deterministic, with_value=False)[0].cpu().numpy()
+            if opp is not None:
+                act[L + 1] = opp.act(x[L + 1], deterministic=a.deterministic, with_value=False)[0].cpu().numpy()
+        obs, rew, info, done, ctrl = env.step(act)
+        for i in L[done[L] == 1]:
+            results.append(info[i, 0])
+            by_tank[int(info[i, 4])].append(info[i, 0])
+    env.close()
+
+    r = np.array(results)
+    print(f"{len(r)} episodes: win {np.mean(r > 0):.1%}  loss {np.mean(r < 0):.1%}  draw {np.mean(r == 0):.1%}")
+    if not a.vs:
+        print("\nper opponent class (win / loss / n):")
+        for t, v in sorted(by_tank.items(), key=lambda kv: -np.mean(np.array(kv[1]) > 0)):
+            v = np.array(v)
+            print(f"  {TANK_NAMES.get(t, t):>14}: {np.mean(v > 0):5.0%} / {np.mean(v < 0):5.0%} / {len(v)}")
+
+
+if __name__ == "__main__":
+    main()
