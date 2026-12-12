@@ -47,9 +47,12 @@ def _tank_id(name):
     key = name.lower().replace(" ", "").replace("-", "")
     if key == "penta":
         key = "pentashot"
-    if key not in by_name:
-        raise SystemExit(f"unknown tank {name!r}; e.g. {', '.join(sorted(TANK_NAMES.values())[:8])} ...")
-    return by_name[key]
+    if key in by_name:
+        return by_name[key]
+    matches = [v for k, v in by_name.items() if k.startswith(key)]
+    if len(matches) == 1:
+        return matches[0]
+    raise SystemExit(f"{'ambiguous' if matches else 'unknown'} tank {name!r}; classes: {', '.join(sorted(TANK_NAMES.values()))}")
 
 
 class Encoder:
