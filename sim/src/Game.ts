@@ -106,6 +106,8 @@ export default class GameServer {
     public physics: PhysicsParams = defaultPhysicsParams();
     /** diep-rl live agents: run where client inputs are processed, and after each tick. */
     public preEntityHooks: (() => void)[] = [];
+    /** Tanks controlled through the agent port; listed on the scoreboard like client players. */
+    public agentTanks = new Set<any>();
     public postTickHooks: (() => void)[] = [];
 
     public constructor(ArenaClass: DiepGamemodeID | typeof ArenaEntity, name: string) {

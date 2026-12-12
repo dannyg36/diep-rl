@@ -43,6 +43,8 @@ def main():
     p.add_argument("--name", default="danny")
     p.add_argument("--level", type=int, default=45)
     p.add_argument("--spawn", type=float, nargs=2, metavar=("X", "Y"), help="fixed spawn point (map centre is 0 0)")
+    p.add_argument("--near", type=float, default=None, metavar="DIST",
+                   help="spawn DIST units from the first browser player (waits until one has spawned)")
     p.add_argument("--respawn", action="store_true", help="rejoin automatically after dying")
     p.add_argument("--sample", action="store_true", help="sample actions instead of taking the most likely")
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
@@ -57,6 +59,8 @@ def main():
             "build": env["agent_build"], "priority": env["agent_priority"]}
     if a.spawn:
         join.update(x=a.spawn[0], y=a.spawn[1])
+    if a.near is not None:
+        join["near"] = a.near
 
     sock = socket.create_connection((a.host, a.port))
     sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)

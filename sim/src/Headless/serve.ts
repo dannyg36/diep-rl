@@ -24,6 +24,8 @@ const N_AIM = parseInt(process.env.N_AIM || "24");
 
 interface JoinRequest {
     gamemode?: string;
+    /** Spawn next to the first browser player (offset in units), instead of x/y or a random spot. */
+    near?: number;
     name?: string;
     level?: number;
     path?: number[];
@@ -74,7 +76,19 @@ class AgentSession {
             const req = this.pendingJoin;
             this.pendingJoin = null;
             // Spawn here: the collision grid is unlocked between preTick and the entity tick.
-            const { x, y } = (typeof req.x === "number" && typeof req.y === "number") ? { x: req.x, y: req.y } : game.arena.findPlayerSpawnLocation();
+            let pos: { x: number, y: number } | null = null;
+            if (typeof req.near === "number") {
+                for (const client of game.clients) {
+                    const t = client.camera?.cameraData.values.player as any;
+                    if (t && t.positionData) {
+                        const a = Math.random() * Math.PI * 2;
+                        pos = { x: t.positionData.values.x + Math.cos(a) * req.near, y: t.positionData.values.y + Math.sin(a) * req.near };
+                        break;
+                    }
+                }
+                if (!pos) return; // no browser player spawned yet: wait for one
+            }
+            const { x, y } = pos ?? ((typeof req.x === "number" && typeof req.y === "number") ? { x: req.x, y: req.y } : game.arena.findPlayerSpawnLocation());
             this.player = new HeadlessPlayer(game);
             this.player.spawn({
                 level: req.level ?? 45,
@@ -84,6 +98,8 @@ class AgentSession {
                 x, y, name: req.name ?? "agent",
             });
             this.action = { move: 0, aim: 0, fire: false };
+            if (this.player.tank) game.agentTanks.add(this.player.tank);
+            console.log(`[agent] ${req.name ?? "agent"} spawned at (${Math.round(x)}, ${Math.round(y)})`);
         }
         const p = this.player;
         if (!p || !p.isAlive()) return;
@@ -114,6 +130,7 @@ class AgentSession {
         if (!this.sock.destroyed) this.sock.write(Buffer.concat([head, body]));
         if (!alive && this.wasAlive) {
             console.log(`[agent] ${p.tank?.nameData.values.name ?? "agent"} died`);
+            if (p.tank) game.agentTanks.delete(p.tank);
             this.player = null;
             this.detach();
         }
@@ -126,6 +143,7 @@ class AgentSession {
             g.preEntityHooks = g.preEntityHooks.filter(h => h !== this.pre);
             g.postTickHooks = g.postTickHooks.filter(h => h !== this.post);
         }
+        if (this.player?.tank) this.game?.agentTanks.delete(this.player.tank);
         if (this.player?.tank && this.player.isAlive()) this.player.tank.destroy();
         this.player = null;
         this.wasAlive = false;

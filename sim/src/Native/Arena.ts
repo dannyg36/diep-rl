@@ -273,6 +273,10 @@ export default class ArenaEntity extends Entity implements TeamGroupEntity {
 
             if (Entity.exists(entity) && TankBody.isTank(entity)) players.push(entity);
         }
+        // agents joined through the agent port (Headless/serve.ts) count as players too (scoreboard, leader arrow)
+        for (const tank of this.game.agentTanks) {
+            if (Entity.exists(tank) && TankBody.isTank(tank)) players.push(tank);
+        }
         return players;
     }
 

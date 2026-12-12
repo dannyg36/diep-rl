@@ -90,3 +90,8 @@ observation with noise off, and acts every 2 ticks.
 
 Default agent build is **5/7/7/0/0/0/7/7** (regen / max HP / body / bullet speed / pen / damage / reload /
 move): a ram Booster. Change `agent_build` / `agent_priority` in `diep_rl/configs.py`.
+
+
+### Finding the bot in a live game
+- Pick **FFA** on the client's start screen (the bot only joins FFA).
+- `python -m diep_rl.play <ckpt> --near 600 --respawn` spawns it 600 units from the first browser player, after the arena countdown. It shows on the scoreboard.
