@@ -95,3 +95,13 @@ move): a ram Booster. Change `agent_build` / `agent_priority` in `diep_rl/config
 ### Finding the bot in a live game
 - Pick **FFA** on the client's start screen (the bot only joins FFA).
 - `python -m diep_rl.play <ckpt> --near 600 --respawn` spawns it 600 units from the first browser player, after the arena countdown. It shows on the scoreboard.
+
+
+### Videos
+```bash
+pip install pillow imageio-ffmpeg
+python -m diep_rl.record runs/duel4/latest.pt --episodes 3                 # vs random full-strength bots
+python -m diep_rl.record runs/duel4/latest.pt --opponent Triplet Penta     # specific classes
+python -m diep_rl.record runs/duel4/latest.pt --self                       # vs itself
+```
+MP4s go to `runs/<run>/videos/`. Blue is the agent, red its opponent.

@@ -7,3 +7,6 @@ dependencies = ["numpy>=1.26", "torch>=2.3"]
 
 [tool.setuptools]
 packages = ["diep_rl"]
+
+[project.optional-dependencies]
+video = ["pillow", "imageio-ffmpeg"]

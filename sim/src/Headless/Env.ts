@@ -6,6 +6,7 @@
     that are either scripted bots or policy snapshots (chosen per episode with p_scripted).
 */
 
+import TankBody from "../Entity/Tank/TankBody";
 import GameServer from "../Game";
 import ArenaEntity, { ArenaState } from "../Native/Arena";
 import ShapeManager from "../Misc/ShapeManager";
@@ -190,6 +191,36 @@ export class HeadlessEnv {
         this.controller = new Uint8Array(this.numSlots);
         this.agentBuild = parseBuild(this.cfg.agent_build);
         this.agentPriority = this.cfg.agent_priority.map(statByName);
+    }
+
+    /** Everything needed to draw one game (for videos): world coordinates, side 0 = slot 0's team. */
+    public renderState(g: number) {
+        const inst = this.games[g];
+        if (!inst) throw new Error("no game " + g);
+        const world = snapshotWorld(inst.game);
+        const side = (owner: any) => {
+            for (let s = 0; s < inst.slots.length; ++s) if (inst.slots[s].player.tank === owner) return s;
+            return -1;
+        };
+        const r1 = (v: number) => Math.round(v * 10) / 10;
+        const tanks = world.tanks.map(t => {
+            const s = side(t), a = t.positionData.values.angle;
+            return {
+                x: r1(t.positionData.values.x), y: r1(t.positionData.values.y), r: r1(t.physicsData.values.size), a: r1(a * 100) / 100,
+                side: s, name: t.nameData.values.name, tank: (t as any)._currentTank,
+                hp: s >= 0 ? Math.round(inst.slots[s].player.healthFrac() * 100) / 100 : 1,
+                barrels: t.barrels.map(b => [r1(b.positionData.values.x), r1(b.positionData.values.y),
+                    Math.round(b.positionData.values.angle * 100) / 100, r1(b.physicsData.values.size), r1(b.physicsData.values.width)]),
+            };
+        });
+        const proj = world.projectiles.map(p => {
+            let o: any = p.relationsData.values.owner;
+            while (o && !TankBody.isTank(o) && o.relationsData?.values.owner && o.relationsData.values.owner !== o) o = o.relationsData.values.owner;
+            return [r1(p.positionData.values.x), r1(p.positionData.values.y), r1(p.physicsData.values.size), side(o)];
+        });
+        const shapes = world.shapes.map(sh => [r1(sh.positionData.values.x), r1(sh.positionData.values.y), r1(sh.physicsData.values.size),
+            sh.physicsData.values.sides, Math.round(sh.positionData.values.angle * 100) / 100]);
+        return { tick: inst.game.tick - inst.startTick, arena: inst.game.arena.arenaData.values.rightX, tanks, proj, shapes };
     }
 
     /** Live config change (e.g. curriculum). Applies to episodes that start after this call. */

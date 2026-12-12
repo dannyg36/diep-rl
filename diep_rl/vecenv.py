@@ -13,7 +13,7 @@ import numpy as np
 SIM_DIR = Path(__file__).resolve().parent.parent / "sim"
 WORKER_JS = SIM_DIR / "lib" / "Headless" / "main.js"
 
-INIT, RESET, STEP, CLOSE, BENCH, SETCFG = 1, 2, 3, 4, 5, 6
+INIT, RESET, STEP, CLOSE, BENCH, SETCFG, RENDER = 1, 2, 3, 4, 5, 6, 7
 
 
 class _Worker:
@@ -97,6 +97,12 @@ class DiepVecEnv:
             w.send(SETCFG, json.dumps(patch).encode())
         for w in self.workers:
             w.recv()
+
+    def render_state(self, worker: int = 0, game: int = 0) -> dict:
+        """World state of one game, for drawing videos."""
+        w = self.workers[worker]
+        w.send(RENDER, json.dumps({"game": game}).encode())
+        return json.loads(w.recv())
 
     def benchmark(self, steps: int = 500):
         for w in self.workers:

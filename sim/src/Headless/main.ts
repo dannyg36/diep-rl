@@ -10,6 +10,7 @@
       4 CLOSE  no payload                          -> process exits
       5 BENCH  payload = UTF-8 JSON {steps}        -> reply: UTF-8 JSON timing (random actions)
       6 SETCFG payload = UTF-8 JSON partial config -> reply: "ok" (applies to new episodes)
+      7 RENDER payload = UTF-8 JSON {game}         -> reply: UTF-8 JSON world state of that game (videos)
     Reply: u32 length | payload
     Step frame: obs f32[N*OBS_DIM] | reward f32[N] | info f32[N*INFO_DIM] | done u8[N] | controller u8[N]
 */
@@ -114,6 +115,10 @@ function handle(type: number, payload: Buffer) {
             if (!env) throw new Error("SETCFG before INIT");
             env.updateConfig(JSON.parse(payload.toString("utf8")));
             reply(Buffer.from("ok"));
+            return;
+        case 7:
+            if (!env) throw new Error("RENDER before INIT");
+            reply(Buffer.from(JSON.stringify(env.renderState(JSON.parse(payload.toString("utf8")).game ?? 0))));
             return;
         default:
             throw new Error("Unknown message type " + type);
