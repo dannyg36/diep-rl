@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from .configs import PRESETS
+from .configs import GROUPS, PRESETS, opp_group
 from .model import Policy
 from .vecenv import DiepVecEnv
 
@@ -140,6 +140,7 @@ def main():
 
     obs_buf = torch.zeros(T, NL, D, device=dev)
     act_buf = torch.zeros(T, NL, 3, dtype=torch.long, device=dev)
+    grp_buf = np.full((T, NL), -1, np.int64)  # opponent group of each learner step (index into GROUPS, -1 unknown)
     logp_buf = torch.zeros(T, NL, device=dev)
     val_buf = torch.zeros(T, NL, device=dev)
     rew_buf = torch.zeros(T, NL, device=dev)
@@ -154,6 +155,8 @@ def main():
     ep_ret = np.zeros(NL)
     stats = defaultdict(lambda: deque(maxlen=500))
     contact_hist = deque(maxlen=500)  # (contacts, contacts it initiated) per finished game
+    contact_hist_g = defaultdict(lambda: deque(maxlen=300))
+    cur_grp = np.full(NL, -1, np.int64)  # opponent group of the episode each learner slot is in now
     by_tank = defaultdict(lambda: deque(maxlen=100))
 
     # bot-difficulty curriculum (duel), per opponent class: each class has its own top skill, raised when the
@@ -187,6 +190,7 @@ def main():
                     if len(idx):
                         actions[idx] = pool.models[mi].act(obs_t[idx], with_value=False)[0].cpu().numpy()
             obs_buf[t] = obs_t[L]; act_buf[t] = a; logp_buf[t] = logp; val_buf[t] = v
+            grp_buf[t] = cur_grp
 
             te = time.time()
             obs, rew, info, done, ctrl = env.step(actions)
@@ -209,6 +213,13 @@ def main():
                     kind = "bot" if opp_scripted[j] else "self"
                     stats[f"win_{kind}"].append(outcome > 0)
                     stats[f"loss_{kind}"].append(outcome < 0)
+                    g = opp_group(int(info[i, 4]), bool(opp_scripted[j]))
+                    stats[f"win@{g}"].append(outcome > 0); stats[f"loss@{g}"].append(outcome < 0)
+                    stats[f"draw@{g}"].append(outcome == 0)
+                    stats[f"return@{g}"].append(stats["return"][-1]); stats[f"ep_len_s@{g}"].append(info[i, 5] / 25)
+                    if info.shape[1] >= 10:
+                        stats[f"contacts@{g}"].append(info[i, 6]); contact_hist_g[g].append((info[i, 6], info[i, 7]))
+                        stats[f"ram_dealt@{g}"].append(info[i, 8]); stats[f"ram_taken@{g}"].append(info[i, 9])
                     if opp_scripted[j]:
                         by_tank[int(info[i, 4])].append(outcome > 0)
                         tank_window[int(info[i, 4])].append(outcome > 0)
@@ -219,6 +230,9 @@ def main():
                 opp_model[i] = pool.sample()
             if duel:
                 opp_scripted = np.where(done[L] == 1, ctrl[L + 1], opp_scripted)
+                if info.shape[1] >= 11:  # who each learner is fighting now (for per-group behaviour stats)
+                    cur_grp = np.array([GROUPS.index(opp_group(int(tid), bool(sc))) if tid >= 0 else -1
+                                        for tid, sc in zip(info[L, 10], ctrl[L + 1])], np.int64)
             global_step += NL
 
         # ---- GAE
@@ -241,13 +255,23 @@ def main():
             dx, dy = obs_buf[:, :, S + 1], obs_buf[:, :, S + 2]
             aim = act_buf[:, :, 1].float() * (2 * np.pi / env.n_aim)
             err = torch.remainder(aim - torch.atan2(dy, dx) + np.pi, 2 * np.pi) - np.pi
-            behaviour = {
-                "b_enemy_visible": seen.float().mean().item(),
-                "b_aim_error_deg": (err.abs()[seen].mean().item() * 180 / np.pi) if seen.any() else None,
-                "b_enemy_dist": (obs_buf[:, :, S + 3][seen].mean().item() * 1000) if seen.any() else None,
-                "b_fire_rate": act_buf[:, :, 2].float().mean().item(),
-                "b_idle_rate": (act_buf[:, :, 0] == 0).float().mean().item(),
-            }
+            def _beh(mask):
+                vis = seen & mask
+                if not mask.any():
+                    return {}
+                return {
+                    "b_enemy_visible": vis.float().sum().item() / mask.float().sum().item(),
+                    "b_aim_error_deg": (err.abs()[vis].mean().item() * 180 / np.pi) if vis.any() else None,
+                    "b_enemy_dist": (obs_buf[:, :, S + 3][vis].mean().item() * 1000) if vis.any() else None,
+                    "b_fire_rate": act_buf[:, :, 2][mask].float().mean().item(),
+                    "b_idle_rate": (act_buf[:, :, 0][mask] == 0).float().mean().item(),
+                }
+            behaviour = _beh(torch.ones_like(seen))
+            if duel:
+                gb = torch.from_numpy(grp_buf).to(dev)
+                for gi_, g in enumerate(GROUPS):
+                    for k, v in _beh(gb == gi_).items():
+                        behaviour[f"{k}@{g}"] = v
 
         # ---- PPO update
         b_obs, b_act = obs_buf.reshape(-1, D), act_buf.reshape(-1, 3)
@@ -307,6 +331,10 @@ def main():
         n_contacts = sum(c for c, _ in contact_hist)
         if n_contacts >= 20:
             line["contact_init_share"] = round(float(sum(i for _, i in contact_hist) / n_contacts), 3)
+        for g, h in contact_hist_g.items():
+            n = sum(c for c, _ in h)
+            if n >= 20:
+                line[f"contact_init_share@{g}"] = round(float(sum(i for _, i in h) / n), 3)
         if by_tank and (update + 1) % 10 == 0:
             line["win_vs_bot_by_tank"] = {k: round(float(np.mean(v)), 2) for k, v in sorted(by_tank.items()) if len(v) >= 5}
             line["bot_skill_by_tank"] = {k: v for k, v in sorted(tank_skill.items())}

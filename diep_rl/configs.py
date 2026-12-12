@@ -11,6 +11,17 @@ OPPONENT_TANKS = [14, 2, 42, 5, 18, 29, 39, 21, 22, 28, 49, 25, 23, 24, 51, 50, 
 # Held-out validation classes: never used as training opponents (Rikhil's agent is a Penta Shot).
 # diep_rl.validate scores checkpoints against these.
 HOLDOUT_TANKS = [PENTA_SHOT]
+
+# Opponent groups for stats (match the bots' archetypes in sim/src/Headless/Tanks.ts).
+RAM_TANKS = {23, 24, 38, 50, 51}                     # Booster, Fighter, Landmine, Auto Smasher, Spike
+DRONE_TANKS = {12, 17, 26, 33, 48, 52, 32, 34, 35}   # drone classes + trappers
+GROUPS = ["bullet", "ram", "drone", "self"]          # "self" = a past copy of the agent
+
+
+def opp_group(tank_id: int, scripted: bool) -> str:
+    if not scripted:
+        return "self"
+    return "ram" if tank_id in RAM_TANKS else "drone" if tank_id in DRONE_TANKS else "bullet"
 TRAIN_OPPONENTS = [t for t in OPPONENT_TANKS if t not in HOLDOUT_TANKS]
 
 # Standard FFA map: 22300 x 22300 with 1000 shapes (~2 shapes per million square units). Simulating all of it is

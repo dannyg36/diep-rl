@@ -100,8 +100,9 @@ export const DEFAULT_CONFIG: EnvConfig = {
 
 /** Per-slot info written each step; meaningful on the step where done=1. */
 // outcome, score, level, kills, opponent tank id, episode ticks,
-// body contacts, contacts it initiated, ram damage dealt (duel), ram damage taken  (damage in HP)
-export const INFO_DIM = 10;
+// body contacts, contacts it initiated, ram damage dealt (duel), ram damage taken  (damage in HP),
+// [10] current opponent tank id, filled EVERY step (for the episode the returned observation belongs to)
+export const INFO_DIM = 11;
 
 export const enum Controller { Policy = 0, Scripted = 1 }
 
@@ -490,6 +491,7 @@ export class HeadlessEnv {
                 const slot = inst.slots[s];
                 const idx = gi * S + s;
                 this.controller[idx] = slot.controller;
+                this.info[idx * INFO_DIM + 10] = slot.oppTank;
                 writeObservation(inst.game, world, slot.player, slot.noise, {
                     lastMove: slot.lastMove, lastAimCos: slot.lastAimCos, lastAimSin: slot.lastAimSin,
                     lastFire: slot.lastFire, timeLeftFrac: timeLeft,

@@ -16,6 +16,8 @@
   --border: rgba(11,11,11,0.10);
   --series-1: #257de0;
   --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
   --good: #006c10;
   --bad: #dc3c3d;
   --track: #e7e7e7;
@@ -25,14 +27,14 @@
     color-scheme: dark;
     --page: #0b0b0b; --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c;
     --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
-    --series-1: #338ced; --series-2: #e76624; --good: #53c556; --bad: #eb6263; --track: #303030;
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05; --good: #53c556; --bad: #eb6263; --track: #303030;
   }
 }
 :root[data-theme="dark"] .viz-root {
   color-scheme: dark;
   --page: #0b0b0b; --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c;
   --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
-  --series-1: #338ced; --series-2: #e76624; --good: #53c556; --bad: #eb6263; --track: #303030;
+  --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05; --good: #53c556; --bad: #eb6263; --track: #303030;
 }
 * { box-sizing: border-box; }
 body { margin: 0; }
@@ -68,8 +70,8 @@ select, button {
 .grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
 .chart-title { font-weight: 600; font-size: 13px; }
 .chart-note { color: var(--text-secondary); font-size: 12px; margin: 2px 0 6px; min-height: 16px; }
-.legend { display: flex; gap: 14px; font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
-.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend { display: flex; flex-wrap: wrap; column-gap: 14px; row-gap: 2px; font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px;  white-space: nowrap; }
 .legend i { display: inline-block; width: 14px; height: 2px; border-radius: 1px; }
 svg { display: block; width: 100%; overflow: visible; }
 svg text { font: 11px system-ui, -apple-system, "Segoe UI", sans-serif; fill: var(--text-secondary); font-variant-numeric: tabular-nums; }
@@ -125,10 +127,14 @@ th { color: var(--text-secondary); font-weight: 500; }
   <div class="tiles" id="tiles"></div>
 
   <h2>Results</h2>
-  <p class="sub">Rolling averages over the most recent finished games.</p>
+  <p class="sub">Rolling averages over the most recent finished games. Every chart below is split by opponent: bullet tanks (incl. auto-turret classes), rammers &amp; smashers, drones &amp; traps, and past copies of itself.</p>
   <div class="grid2">
     <div class="card" id="c-win"></div>
     <div class="card" id="c-return"></div>
+  </div>
+  <div class="grid2" style="margin-top:12px">
+    <div class="card" id="c-loss"></div>
+    <div class="card" id="c-draw"></div>
   </div>
 
   <h2>Validation (held out)</h2>
@@ -176,7 +182,8 @@ th { color: var(--text-secondary); font-weight: 500; }
 
   <div id="tableSection" hidden>
     <h2>Latest updates</h2>
-    <div class="card table-wrap"><table id="table"></table></div>
+    <div class="card table-wrap"><table id="table"></table>
+    <table id="tableGroups" style="margin-top:16px"></table></div>
   </div>
 </div>
 <div class="tooltip" id="tip" role="tooltip"></div>
@@ -247,13 +254,21 @@ function lineChart(container, title, note, rows, series, opts = {}) {
     if (t < x0 || t > x1) continue;
     svg.append(el("text", {x: X(t), y: H - 6, "text-anchor": "middle"}, fmt.steps(t)));
   }
+  const ends = [];
   series.forEach((s, i) => {
     const p = pts[i]; if (!p.length) return;
     svg.append(el("path", {d: p.map((q, j) => (j ? "L" : "M") + X(q[0]).toFixed(1) + "," + Y(q[1]).toFixed(1)).join(""),
       fill: "none", stroke: `var(${s.color})`, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round"}));
     const last = p[p.length - 1];
-    if (series.length > 1) svg.append(el("text", {class: "end-label", x: X(last[0]) + 6, y: Y(last[1]) + 4 + (i ? 8 : -4)}, s.label));
+    ends.push({x: X(last[0]) + 6, y: Y(last[1]) + 4, label: s.short || s.label});
   });
+  if (series.length > 1) {  // spread end labels so they never overlap
+    ends.sort((a, b) => a.y - b.y);
+    for (let k = 1; k < ends.length; ++k) ends[k].y = Math.max(ends[k].y, ends[k - 1].y + 11);
+    const over = ends.length ? ends[ends.length - 1].y - (H - m.b) : 0;
+    if (over > 0) ends.forEach(e => e.y -= over);
+    for (const e of ends) svg.append(el("text", {class: "end-label", x: e.x, y: e.y}, e.label));
+  }
   const cross = el("line", {y1: m.t, y2: H - m.b, stroke: "var(--axis)", "stroke-width": 1, visibility: "hidden"});
   svg.append(cross);
   const hit = el("rect", {x: m.l, y: 0, width: W - m.l - m.r, height: H, fill: "transparent", tabindex: 0});
@@ -278,6 +293,19 @@ function lineChart(container, title, note, rows, series, opts = {}) {
   hit.addEventListener("focus", () => { const b = svg.getBoundingClientRect(); show(X(xs[xs.length - 1]), b.right - 40, b.top + 20); });
   hit.addEventListener("blur", () => { cross.setAttribute("visibility", "hidden"); tip.style.display = "none"; });
   container.append(svg);
+}
+
+const OPP_GROUPS = [
+  {g: "bullet", label: "bullet tanks", short: "bullet", color: "--series-1"},
+  {g: "ram", label: "rammers", short: "rammers", color: "--series-2"},
+  {g: "drone", label: "drones & traps", short: "drones", color: "--series-3"},
+  {g: "self", label: "past self", short: "self", color: "--series-4"},
+];
+// One line per opponent group when the run logs them (key@group), else the overall line.
+function grouped(rows, key, fmtFn, fallbackLabel) {
+  const have = OPP_GROUPS.filter(o => rows.some(r => r[`${key}@${o.g}`] != null));
+  if (!have.length) return [{key, label: fallbackLabel || "all opponents", color: "--series-1", fmt: fmtFn}];
+  return have.map(o => ({key: `${key}@${o.g}`, label: o.label, short: o.short, color: o.color, fmt: fmtFn}));
 }
 
 function niceTicks(a, b, n) {
@@ -343,15 +371,24 @@ function render() {
   tileFor("Average episode reward", "return", v => fmt.num(v, 2));
 
   const w = $("c-win");
-  lineChart(w, "Win rate", "Share of finished 1v1s won, last 500 games per opponent type.", rows,
-    [{key: "win_bot", label: "vs bots", color: "--series-1", fmt: fmt.pct}, {key: "win_self", label: "vs past self", color: "--series-2", fmt: fmt.pct}],
+  for (const r of rows) for (const o of OPP_GROUPS)  // derived: ram trade per group
+    if (r[`ram_dealt@${o.g}`] != null && r[`ram_taken@${o.g}`] != null) r[`ram_net@${o.g}`] = r[`ram_dealt@${o.g}`] - r[`ram_taken@${o.g}`];
+  const hasGroups = rows.some(r => r["win@ram"] != null);
+  lineChart(w, "Win rate by opponent", "Share of finished 1v1s won, last 500 games per opponent group.", rows,
+    hasGroups ? grouped(rows, "win", fmt.pct)
+      : [{key: "win_bot", label: "vs bots", color: "--series-1", fmt: fmt.pct}, {key: "win_self", label: "vs past self", color: "--series-2", fmt: fmt.pct}],
     {min: 0, max: 1, tick: pctTick});
+  lineChart($("c-loss"), "Loss rate by opponent", "Share of finished 1v1s where the agent died.", rows,
+    hasGroups ? grouped(rows, "loss", fmt.pct) : [{key: "loss_bot", label: "vs bots", color: "--series-1", fmt: fmt.pct}, {key: "loss_self", label: "vs past self", color: "--series-2", fmt: fmt.pct}],
+    {min: 0, max: 1, tick: pctTick, height: 130});
+  lineChart($("c-draw"), "Timeout draws by opponent", "Share of finished 1v1s that ran out the 90 s clock.", rows,
+    grouped(rows, "draw", fmt.pct), {min: 0, max: 1, tick: pctTick, height: 130});
   const easyPct = (latest(val, "easy_skill") || {}).easy_skill;
   lineChart($("c-val"), "Win rate vs held-out Penta Shot bots", "Per checkpoint, fixed games. Full-strength bots, and" + (easyPct ? ` ${Math.round(easyPct * 100)}%-skill bots` : " (once scored) half-skill bots") + " to show progress earlier.", val,
     [{key: "val_win", label: "full strength", color: "--series-1", fmt: fmt.pct}, {key: "val_win_easy", label: easyPct ? `${Math.round(easyPct * 100)}% skill` : "half skill", color: "--series-2", fmt: fmt.pct}],
     {min: 0, max: 1, tick: pctTick});
-  lineChart($("c-return"), "Average episode reward", "+1 win, −1 loss, plus damage dealt minus damage taken.", rows,
-    [{key: "return", label: "reward", color: "--series-1", fmt: v => fmt.num(v, 2)}]);
+  lineChart($("c-return"), "Average episode reward by opponent", "+1 win, −1 loss, −0.5 draw, plus damage dealt minus damage taken and small approach/aim bonuses.", rows,
+    grouped(rows, "return", v => fmt.num(v, 2), "reward"));
 
   // per-class results, split into groups
   const groupOf = id => GROUP_RAM.has(id) ? "ram" : GROUP_DRONE.has(id) ? "drone" : "bullet";
@@ -400,24 +437,28 @@ function render() {
   }
 
   lineChart($("c-aim"), "Aim error toward the enemy", "Angle between where it points and the nearest enemy. Lower = aiming/boosting at them.", rows,
-    [{key: "b_aim_error_deg", label: "degrees", color: "--series-1", fmt: v => v.toFixed(0) + "°"}], {zero: true, tick: v => v.toFixed(0) + "°", height: 110});
+    grouped(rows, "b_aim_error_deg", v => v.toFixed(0) + "°", "degrees"), {zero: true, tick: v => v.toFixed(0) + "°", height: 130});
   lineChart($("c-dist"), "Fighting distance", "Average distance to the nearest enemy when one is on screen.", rows,
-    [{key: "b_enemy_dist", label: "units", color: "--series-1", fmt: v => v.toFixed(0)}], {zero: true, height: 110});
+    grouped(rows, "b_enemy_dist", v => v.toFixed(0), "units"), {zero: true, height: 110});
   lineChart($("c-visible"), "Enemy on screen", "Share of time an enemy tank is visible.", rows,
-    [{key: "b_enemy_visible", label: "visible", color: "--series-1", fmt: fmt.pct}], {min: 0, max: 1, tick: pctTick, height: 110});
+    grouped(rows, "b_enemy_visible", fmt.pct, "visible"), {min: 0, max: 1, tick: pctTick, height: 110});
   lineChart($("c-fire"), "Firing", "Share of time holding fire (fire = boost for Booster).", rows,
-    [{key: "b_fire_rate", label: "firing", color: "--series-1", fmt: fmt.pct}], {min: 0, max: 1, tick: pctTick, height: 110});
+    grouped(rows, "b_fire_rate", fmt.pct, "firing"), {min: 0, max: 1, tick: pctTick, height: 110});
   lineChart($("c-idle"), "Standing still", "Share of time with no movement key held.", rows,
-    [{key: "b_idle_rate", label: "idle", color: "--series-1", fmt: fmt.pct}], {min: 0, max: 1, tick: pctTick, height: 110});
+    grouped(rows, "b_idle_rate", fmt.pct, "idle"), {min: 0, max: 1, tick: pctTick, height: 110});
   lineChart($("c-eplen"), "Game length", "Seconds per finished 1v1 (90 s = timeout draw).", rows,
-    [{key: "ep_len_s", label: "seconds", color: "--series-1", fmt: v => v.toFixed(1) + " s"}], {zero: true, height: 110});
+    grouped(rows, "ep_len_s", v => v.toFixed(1) + " s", "seconds"), {zero: true, height: 110});
 
   lineChart($("c-contacts"), "Collisions per game", "Separate body-to-body hits with the opponent in each finished game.", rows,
-    [{key: "contacts", label: "collisions", color: "--series-1", fmt: v => v.toFixed(2)}], {zero: true, height: 110});
+    grouped(rows, "contacts", v => v.toFixed(2), "collisions"), {zero: true, height: 110});
   lineChart($("c-initiated"), "Collisions it started", "Share of collisions where the agent was the one charging in. Higher is what a rammer wants.", rows,
-    [{key: "contact_init_share", label: "started by agent", color: "--series-1", fmt: fmt.pct}], {min: 0, max: 1, tick: pctTick, height: 110});
-  lineChart($("c-ramdmg"), "Ram damage per game", "HP the agent's body took off the opponent vs HP it lost to the opponent's body.", rows,
-    [{key: "ram_dealt", label: "dealt", color: "--series-1", fmt: v => v.toFixed(0) + " HP"}, {key: "ram_taken", label: "taken", color: "--series-2", fmt: v => v.toFixed(0) + " HP"}], {zero: true, height: 110});
+    grouped(rows, "contact_init_share", fmt.pct, "started by agent"), {min: 0, max: 1, tick: pctTick, height: 110});
+  if (rows.some(r => r["ram_net@ram"] != null || r["ram_net@bullet"] != null))
+    lineChart($("c-ramdmg"), "Ram trade per game", "HP its body took off the opponent minus HP it lost to the opponent's body. Above 0 = it wins the collisions.", rows,
+      grouped(rows, "ram_net", v => (v > 0 ? "+" : "") + v.toFixed(0) + " HP"), {zero: true, height: 130});
+  else
+    lineChart($("c-ramdmg"), "Ram damage per game", "HP the agent's body took off the opponent vs HP it lost to the opponent's body.", rows,
+      [{key: "ram_dealt", label: "dealt", color: "--series-1", fmt: v => v.toFixed(0) + " HP"}, {key: "ram_taken", label: "taken", color: "--series-2", fmt: v => v.toFixed(0) + " HP"}], {zero: true, height: 110});
 
   lineChart($("c-entropy"), "Policy entropy", "Randomness of its choices.", rows, [{key: "entropy", label: "entropy", color: "--series-1"}], {zero: true, height: 110});
   lineChart($("c-kl"), "Approx. KL per update", "Healthy below ~0.03.", rows, [{key: "kl", label: "KL", color: "--series-1"}], {zero: true, height: 110});
@@ -436,6 +477,20 @@ function render() {
     const t = $("table"); t.replaceChildren();
     const hr = el("tr"); cols.forEach(c => hr.append(el("th", {}, c))); t.append(hr);
     rows.slice(-25).reverse().forEach(r => { const tr = el("tr"); cols.forEach(c => tr.append(el("td", {}, r[c] == null ? "–" : (c === "steps" ? fmt.steps(r[c]) : String(r[c]))))); t.append(tr); });
+  }
+  // per-opponent table: latest value of every split stat
+  if (showTable) {
+    const last = rows[rows.length - 1] || {};
+    const stats = [...new Set(Object.keys(last).filter(k => k.includes("@")).map(k => k.split("@")[0]))].sort();
+    const t2 = $("tableGroups"); t2.replaceChildren();
+    if (stats.length) {
+      const hr = el("tr"); hr.append(el("th", {}, "latest, by opponent")); OPP_GROUPS.forEach(o => hr.append(el("th", {}, o.label))); t2.append(hr);
+      for (const k of stats) {
+        const tr = el("tr"); tr.append(el("td", {}, k));
+        OPP_GROUPS.forEach(o => { const v = last[`${k}@${o.g}`]; tr.append(el("td", {}, v == null ? "–" : String(+(+v).toFixed(3)))); });
+        t2.append(tr);
+      }
+    }
   }
 }
 
