@@ -205,6 +205,10 @@ export class HeadlessEnv {
         const inst = this.games[g];
         if (!inst) throw new Error("no game " + g);
         const world = snapshotWorld(inst.game);
+        for (const sl of inst.slots) {
+            const t = sl.player.tank;
+            if (t && !world.tanks.includes(t) && (t as any).positionData) world.tanks.push(t);
+        }
         const side = (owner: any) => {
             for (let s = 0; s < inst.slots.length; ++s) if (inst.slots[s].player.tank === owner) return s;
             return -1;
@@ -233,6 +237,9 @@ export class HeadlessEnv {
             sh.physicsData.values.sides, Math.round(sh.positionData.values.angle * 100) / 100]);
         return { tick: inst.game.tick - inst.startTick, arena: inst.game.arena.arenaData.values.rightX, tanks, proj, shapes };
     }
+
+    /** Final frame of each game's last finished episode (only kept when cfg.keep_final_render, for videos). */
+    public finalRender: (ReturnType<HeadlessEnv["renderState"]> | null)[] = [];
 
     /** Live config change (e.g. curriculum). Applies to episodes that start after this call. */
     public updateConfig(patch: Partial<EnvConfig>) {
@@ -334,6 +341,7 @@ export class HeadlessEnv {
             this.reward[idx] = rew;
         }
         if (over) {
+            if ((this.cfg as any).keep_final_render) this.finalRender[gi] = this.renderState(gi);
             inst.game.dispose();
             this.games[gi] = this.newGame();
         }

@@ -182,7 +182,7 @@ def main():
     dev = torch.device(a.device)
     model, ck = load(a.ckpt, dev)
     cfg = copy.deepcopy(ck["env"])
-    cfg.update(num_games=1, dr_scale=0.0, latency_ticks=[1, 2], obs_noise=0.0, obs_drop=0.0,
+    cfg.update(num_games=1, keep_final_render=True, dr_scale=0.0, latency_ticks=[1, 2], obs_noise=0.0, obs_drop=0.0,
                p_scripted=0.0 if a.vs_self else 1.0, bot_skill=[a.skill, a.skill])
     if a.opponent:
         cfg["opponent_tanks"] = [_tank_id(n) for n in a.opponent]
@@ -214,6 +214,9 @@ def main():
 
         if done[0]:
             outcome = info[0, 0]
+            fin = env.render_state(0, 0, final=True)
+            if fin:  # the frame where the game actually ended (killing blow landed, loser at 0 HP)
+                frames.append((fin, frames[-1][1].rsplit("·", 1)[0] + f"·  {fin['tick'] / TPS:4.1f}s"))
             dmg = {t["side"]: (t.get("dmgTaken") or {}) for t in frames[-1][0]["tanks"] if t["side"] in (0, 1)}
             def _fmt(d):
                 return " ".join(f"{k} {v}" for k, v in d.items() if v) or "none"

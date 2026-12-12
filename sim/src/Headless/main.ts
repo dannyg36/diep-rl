@@ -118,7 +118,9 @@ function handle(type: number, payload: Buffer) {
             return;
         case 7:
             if (!env) throw new Error("RENDER before INIT");
-            reply(Buffer.from(JSON.stringify(env.renderState(JSON.parse(payload.toString("utf8")).game ?? 0))));
+            const req = JSON.parse(payload.toString("utf8"));
+            const g = req.game ?? 0;
+            reply(Buffer.from(JSON.stringify(req.final ? (env.finalRender[g] ?? null) : env.renderState(g))));
             return;
         default:
             throw new Error("Unknown message type " + type);

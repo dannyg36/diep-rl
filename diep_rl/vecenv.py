@@ -98,10 +98,11 @@ class DiepVecEnv:
         for w in self.workers:
             w.recv()
 
-    def render_state(self, worker: int = 0, game: int = 0) -> dict:
-        """World state of one game, for drawing videos."""
+    def render_state(self, worker: int = 0, game: int = 0, final: bool = False) -> dict:
+        """World state of one game, for drawing videos. final=True: the last frame of the game that just ended
+        (needs keep_final_render in the config)."""
         w = self.workers[worker]
-        w.send(RENDER, json.dumps({"game": game}).encode())
+        w.send(RENDER, json.dumps({"game": game, "final": final}).encode())
         return json.loads(w.recv())
 
     def benchmark(self, steps: int = 500):
