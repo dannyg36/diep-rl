@@ -42,7 +42,8 @@ DUEL = dict(
     obs_noise=8,
     obs_drop=0.03,
     # draw < 0 so running out the clock is never a safe strategy
-    reward=dict(win=1, loss=-1, draw=-0.5, damage_dealt=0.5, damage_taken=0.5, approach=0.25),
+    # aim_boost: small per-step bonus for thrusting at the enemy (max ~0.45 over a full 90 s game)
+    reward=dict(win=1, loss=-1, draw=-0.5, damage_dealt=1.0, damage_taken=0.5, approach=0.25, aim_boost=0.0004),
 )
 
 # Stage 2: FFA. Several tanks, shapes, everyone spawns at a random level and levels up through the path.

@@ -31,6 +31,9 @@ export interface RewardConfig {
     death: number;
     /** Duel: potential-based shaping on distance to the opponent (reward per 1000 units closed, capped at 4000). */
     approach: number;
+    /** Duel: per decision step while boosting (fire) and aimed within ~60 degrees of an on-screen opponent,
+     *  times how well aimed (cos). Teaches a Booster to thrust at the enemy instead of drifting. */
+    aim_boost: number;
 }
 
 export interface EnvConfig {
@@ -89,7 +92,7 @@ export const DEFAULT_CONFIG: EnvConfig = {
     latency_ticks: [0, 4],
     obs_noise: 8,
     obs_drop: 0.03,
-    reward: { win: 1, loss: -1, draw: 0, damage_dealt: 0.5, damage_taken: 0.5, score: 0.5, kill: 0.5, death: -1, approach: 0 },
+    reward: { win: 1, loss: -1, draw: 0, damage_dealt: 0.5, damage_taken: 0.5, score: 0.5, kill: 0.5, death: -1, approach: 0, aim_boost: 0 },
     seed: 0,
 };
 
@@ -307,6 +310,12 @@ export class HeadlessEnv {
             const me = inst.slots[s], o = 1 - s;
             const idx = gi * 2 + s;
             let rew = r.damage_dealt * Math.max(0, me.prevOppHp - hp[o]) - r.damage_taken * Math.max(0, me.prevHp - hp[s]) + shaping;
+            if (r.aim_boost && me.lastFire && alive[0] && alive[1] && dist < 2000) {
+                const mt = me.player.tank!.positionData.values, ot = inst.slots[o].player.tank!.positionData.values;
+                const dx = ot.x - mt.x, dy = ot.y - mt.y, n = Math.hypot(dx, dy) || 1;
+                const c = (me.lastAimCos * dx + me.lastAimSin * dy) / n;
+                if (c > 0.5) rew += r.aim_boost * c;
+            }
             me.prevHp = hp[s]; me.prevOppHp = hp[o];
             if (over) {
                 const outcome = alive[s] && !alive[o] ? 1 : !alive[s] && alive[o] ? -1 : 0;
