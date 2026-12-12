@@ -137,14 +137,15 @@ th { color: var(--text-secondary); font-weight: 500; }
 
   <h2>What it has learned</h2>
   <p class="sub">How the current policy plays, measured from its own games each update.</p>
-  <div class="grid2">
-    <div class="card"><div class="chart-title">Win rate vs each bot class (latest)</div>
-      <div class="chart-note">Training opponents only (Penta Shot is held out). Sorted best to worst, classes with 5+ games.</div>
-      <div class="classes" id="classes"></div></div>
-    <div class="grid3" style="grid-template-columns: 1fr;">
-      <div class="card" id="c-aim"></div>
-      <div class="card" id="c-dist"></div>
-    </div>
+  <p class="sub">Win rate vs bots, split by kind of opponent. Each group's line is the average over its classes (equal weight); bot skill shows how hard those bots currently are. Training opponents only: Penta Shot is held out.</p>
+  <div class="grid3">
+    <div class="card"><div id="g-bullet-chart"></div><div class="classes" id="g-bullet"></div></div>
+    <div class="card"><div id="g-ram-chart"></div><div class="classes" id="g-ram"></div></div>
+    <div class="card"><div id="g-drone-chart"></div><div class="classes" id="g-drone"></div></div>
+  </div>
+  <div class="grid2" style="margin-top:12px">
+    <div class="card" id="c-aim"></div>
+    <div class="card" id="c-dist"></div>
   </div>
   <div class="grid3" style="margin-top:12px">
     <div class="card" id="c-visible"></div>
@@ -188,6 +189,9 @@ const TANKS = {0:"Tank",2:"Triplet",5:"Octo Tank",10:"Destroyer",12:"Overlord",1
   39:"Auto Gunner",40:"Auto 5",42:"Spread Shot",43:"Streamliner",48:"Battleship",49:"Annihilator",50:"Auto Smasher",
   51:"Spike",52:"Factory",54:"Skimmer",55:"Rocketeer"};
 const FOCUS_TANK = 14; // Rikhil's class
+// opponent groups (match the bots' archetypes in sim/src/Headless/Tanks.ts)
+const GROUP_RAM = new Set([23, 24, 38, 50, 51]);                          // Booster, Fighter, Landmine, Auto Smasher, Spike
+const GROUP_DRONE = new Set([12, 17, 26, 33, 48, 52, 32, 34, 35]);         // drone classes + trappers
 
 const $ = id => document.getElementById(id);
 const tip = $("tip");
@@ -349,9 +353,32 @@ function render() {
   lineChart($("c-return"), "Average episode reward", "+1 win, −1 loss, plus damage dealt minus damage taken.", rows,
     [{key: "return", label: "reward", color: "--series-1", fmt: v => fmt.num(v, 2)}]);
 
-  // per-class bars
-  const cls = $("classes"); cls.replaceChildren();
-  const items = penta ? Object.entries(penta.win_vs_bot_by_tank).map(([k, v]) => ({id: +k, name: TANKS[k] || "#" + k, v})).sort((a, b) => b.v - a.v) : [];
+  // per-class results, split into groups
+  const groupOf = id => GROUP_RAM.has(id) ? "ram" : GROUP_DRONE.has(id) ? "drone" : "bullet";
+  const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+  const groupRows = rows.filter(r => r.win_vs_bot_by_tank).map(r => {
+    const out = {steps: r.steps};
+    for (const g of ["bullet", "ram", "drone"]) {
+      out["win_" + g] = avg(Object.entries(r.win_vs_bot_by_tank).filter(([k]) => groupOf(+k) === g).map(([, v]) => v));
+      if (r.bot_skill_by_tank) out["skill_" + g] = avg(Object.entries(r.bot_skill_by_tank).filter(([k]) => groupOf(+k) === g).map(([, v]) => v));
+    }
+    return out;
+  });
+  const lastG = groupRows[groupRows.length - 1] || {};
+  for (const [g, label, note] of [
+    ["bullet", "Bullet tanks", "Triplet, Octo, Spread Shot, snipers… the Penta-like matchups."],
+    ["ram", "Rammers & smashers", "Booster, Fighter, Spike, Landmine, Auto Smasher. Hard for a Booster; escaping = draw."],
+    ["drone", "Drones & traps", "Overlord, Manager, Battleship, trappers…"]]) {
+    const w = lastG["win_" + g];
+    lineChart($(`g-${g}-chart`), `${label}${w != null ? " · " + fmt.pct(w) + " avg win" : ""}`, note, groupRows,
+      [{key: "win_" + g, label: "win rate", color: "--series-1", fmt: fmt.pct}, {key: "skill_" + g, label: "bot skill", color: "--series-2", fmt: fmt.pct}],
+      {min: 0, max: 1, tick: pctTick, height: 110});
+    renderClassBars($(`g-${g}`), penta ? Object.entries(penta.win_vs_bot_by_tank).filter(([k]) => groupOf(+k) === g)
+      .map(([k, v]) => ({id: +k, name: TANKS[k] || "#" + k, v, skill: penta.bot_skill_by_tank?.[k]})).sort((a, b) => b.v - a.v) : []);
+  }
+
+  function renderClassBars(cls, items) {
+  cls.replaceChildren();
   if (!items.length) cls.append(el("div", {class: "empty"}, "Not enough games per class yet (needs 5+ each). Fills in as training runs."));
   else {
     for (const it of items) {
@@ -360,7 +387,8 @@ function render() {
       if (it.id === FOCUS_TANK) name.append(el("span", {class: "tag"}, " (Rikhil)"));
       const track = el("div", {class: "track"}); const fill = el("div", {class: "fill"}); fill.style.width = (it.v * 100) + "%"; track.append(fill);
       row.append(name, track, el("div", {class: "val"}, fmt.pct(it.v)));
-      const showTip = (x, y) => { tip.replaceChildren(el("div", {class: "t-head"}, it.name), (() => { const r = el("div", {class: "t-row"}); r.append(el("b", {}, fmt.pct(it.v)), el("span", {}, "win rate")); return r; })());
+      const showTip = (x, y) => { tip.replaceChildren(el("div", {class: "t-head"}, it.name), (() => { const r = el("div", {class: "t-row"}); r.append(el("b", {}, fmt.pct(it.v)), el("span", {}, "win rate")); return r; })(),
+          ...(it.skill != null ? [(() => { const r = el("div", {class: "t-row"}); r.append(el("b", {}, fmt.pct(it.skill)), el("span", {}, "bot skill")); return r; })()] : []));
         tip.style.display = "block"; tip.style.left = Math.min(x + 14, innerWidth - 180) + "px"; tip.style.top = (y - 50) + "px"; };
       row.addEventListener("pointermove", e => showTip(e.clientX, e.clientY));
       row.addEventListener("pointerleave", () => tip.style.display = "none");
@@ -368,6 +396,7 @@ function render() {
       row.addEventListener("blur", () => tip.style.display = "none");
       cls.append(row);
     }
+  }
   }
 
   lineChart($("c-aim"), "Aim error toward the enemy", "Angle between where it points and the nearest enemy. Lower = aiming/boosting at them.", rows,
