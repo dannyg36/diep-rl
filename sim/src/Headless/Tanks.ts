@@ -37,7 +37,11 @@ export function parseBuild(build: string): number[] {
  */
 export class StatAllocator {
     private cursor = 0;
-    public constructor(public target: number[], public priority: Stat[]) {}
+    /** Priority stats first, then every other stat, so a build target is reached even when its stat is not in `priority`. */
+    private order: Stat[];
+    public constructor(public target: number[], public priority: Stat[]) {
+        this.order = [...priority, ...Array.from({ length: StatCount }, (_, i) => i as Stat).filter(s => !priority.includes(s))];
+    }
 
     public spend(camera: CameraEntity) {
         const levels = camera.cameraData.values.statLevels.values;
@@ -45,11 +49,11 @@ export class StatAllocator {
         let guard = 64;
         while (camera.cameraData.values.statsAvailable > 0 && guard-- > 0) {
             let chosen = -1;
-            for (let k = 0; k < this.priority.length; ++k) {
-                const s = this.priority[(this.cursor + k) % this.priority.length];
+            for (let k = 0; k < this.order.length; ++k) {
+                const s = this.order[(this.cursor + k) % this.order.length];
                 if (levels[s] < Math.min(this.target[s], limits[s])) {
                     chosen = s;
-                    this.cursor = (this.cursor + k + 1) % this.priority.length;
+                    this.cursor = (this.cursor + k + 1) % this.order.length;
                     break;
                 }
             }
