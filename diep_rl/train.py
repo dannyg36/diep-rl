@@ -22,9 +22,30 @@ from .model import Policy, OBS_VERSION, upgrade_checkpoint
 from .vecenv import DiepVecEnv
 
 
-# The scripted teacher (aim, fire, back off inside 600) beats Spike and Landmine 100% at low skill with full
-# randomization, but not gun classes like Auto 5 / Annihilator, so it only coaches smashers.
-TEACH_TANKS = {38, 50, 51}   # Landmine, Auto Smasher, Spike
+# Scripted teacher: always aims at the nearest enemy and fires; how it moves depends on the class (picked by testing
+# simple scripts against each class at low skill with full randomization):
+#   kite   = move away inside 600            Spike/Landmine/Auto Smasher 100%, Hybrid 62%
+#   charge = move straight at it             Auto 5 75%, Skimmer 97%
+#   orbit  = circle at ~1100, switching side Destroyer 72%, Annihilator 53%
+TEACH_STRATEGY = {38: "kite", 50: "kite", 51: "kite", 25: "kite", 40: "charge", 54: "charge", 10: "orbit", 49: "orbit"}
+TEACH_TANKS = set(TEACH_STRATEGY)
+_STRAT_ID = {"kite": 0, "charge": 1, "orbit": 2}
+
+
+def teacher_actions(obs, strat, step_idx, slot_idx, S, n_aim):
+    """Teacher action [move, aim, fire] for each state. strat: 0 kite, 1 charge, 2 orbit (tensor per state)."""
+    ang = torch.atan2(obs[:, S + 2], obs[:, S + 1])
+    d = obs[:, S + 3] * 1000
+    def mv(theta):
+        return torch.round(torch.remainder(theta, 2 * np.pi) / (np.pi / 4)).long() % 8 + 1
+    aim = torch.round(torch.remainder(ang, 2 * np.pi) / (2 * np.pi) * n_aim).long() % n_aim
+    kite = torch.where(d < 600, mv(ang + np.pi), torch.zeros_like(aim))
+    charge = mv(ang)
+    side = torch.where(((step_idx // 50) + slot_idx) % 2 == 0, 1.0, -1.0)   # switch circling direction every ~4 s
+    orbit = torch.where(d < 950, mv(ang + np.pi + side * np.pi / 4),
+                        torch.where(d > 1250, mv(ang - side * np.pi / 4), mv(ang + side * np.pi / 2)))
+    move = torch.where(strat == 0, kite, torch.where(strat == 1, charge, orbit))
+    return torch.stack([move, aim, torch.ones_like(aim)], 1)
 
 def parse_args():
     p = argparse.ArgumentParser()
@@ -55,7 +76,7 @@ def parse_args():
                         "classes that are in finishing practice (0 = off). Switches off with the practice.")
     p.add_argument("--finish-practice", type=float, default=0.5,
                    help="duel: for bot classes stuck at the lowest skill with <30%% real wins, this share of their games "
-                        "start the bot at 20-60%% HP (0 = off). Switches off per class once it wins 30%% of real games.")
+                        "start the bot at 20-60%% HP (0 = off). Switches off per class once it wins 40%% of real games.")
     p.add_argument("--snapshot-every", type=int, default=25, help="updates between opponent-pool snapshots")
     p.add_argument("--pool-size", type=int, default=24)
     p.add_argument("--p-latest", type=float, default=0.4, help="chance a policy opponent is the current weights")
@@ -164,7 +185,7 @@ def main():
     obs_buf = torch.zeros(T, NL, D, device=dev)
     act_buf = torch.zeros(T, NL, 3, dtype=torch.long, device=dev)
     grp_buf = np.full((T, NL), -1, np.int64)  # opponent group of each learner step (index into GROUPS, -1 unknown)
-    teach_buf = torch.zeros(T, NL, dtype=torch.bool, device=dev)  # learner step is vs a class the teacher coaches
+    teach_buf = torch.full((T, NL), -1, dtype=torch.long, device=dev)  # teacher strategy for this step (-1 = none)
     logp_buf = torch.zeros(T, NL, device=dev)
     val_buf = torch.zeros(T, NL, device=dev)
     rew_buf = torch.zeros(T, NL, device=dev)
@@ -179,7 +200,7 @@ def main():
     ep_ret = np.zeros(NL)
     stats = defaultdict(lambda: deque(maxlen=500))
     cur_grp = np.full(NL, -1, np.int64)  # opponent group of the episode each learner slot is in now
-    cur_teach = np.zeros(NL, bool)       # ...and whether the teacher coaches that matchup
+    cur_teach = np.full(NL, -1, np.int64)  # ...and the teacher's strategy for that matchup (-1 = not coached)
     by_tank = defaultdict(lambda: deque(maxlen=100))
 
     # bot-difficulty curriculum (duel), per opponent class: each class has its own top skill, raised when the
@@ -268,7 +289,8 @@ def main():
                 if info.shape[1] >= 11:  # who each learner is fighting now (for per-group behaviour stats)
                     cur_grp = np.array([GROUPS.index(opp_group(int(tid), bool(sc))) if tid >= 0 else -1
                                         for tid, sc in zip(info[L, 10], ctrl[L + 1])], np.int64)
-                    cur_teach = np.array([bool(sc) and int(tid) in teach_set for tid, sc in zip(info[L, 10], ctrl[L + 1])])
+                    cur_teach = np.array([_STRAT_ID[TEACH_STRATEGY[int(tid)]] if sc and int(tid) in teach_set else -1
+                                          for tid, sc in zip(info[L, 10], ctrl[L + 1])], np.int64)
             global_step += NL
 
         # ---- GAE
@@ -315,15 +337,12 @@ def main():
         B = b_obs.shape[0]
         mb = B // args.minibatches
         clipfracs, approx_kl = [], 0.0
-        b_teach = teach_buf.reshape(-1)
+        b_strat = teach_buf.reshape(-1)
+        b_teach = b_strat >= 0
         if args.teach > 0 and b_teach.any():
-            # scripted teacher's action for every coached state: aim at the nearest enemy, fire, move away inside 600
             Sx = env.spec["layout"]["self"]
-            ang = torch.atan2(b_obs[:, Sx + 2], b_obs[:, Sx + 1])
-            t_aim = torch.round(torch.remainder(ang, 2 * np.pi) / (2 * np.pi) * env.n_aim).long() % env.n_aim
-            away = torch.round(torch.remainder(ang + np.pi, 2 * np.pi) / (np.pi / 4)).long() % 8 + 1
-            t_move = torch.where(b_obs[:, Sx + 3] * 1000 < 600, away, torch.zeros_like(away))
-            b_tact = torch.stack([t_move, t_aim, torch.ones_like(t_aim)], 1)
+            ar = torch.arange(T * NL, device=dev)
+            b_tact = teacher_actions(b_obs, b_strat.clamp(min=0), ar // NL + update * T, ar % NL, Sx, env.n_aim)
             b_teach = b_teach & (b_obs[:, Sx] > 0.5)          # only when the enemy is on screen
         teach_losses = []
         for _ in range(args.epochs):
@@ -382,7 +401,8 @@ def main():
             new = {}
             for t, sk in tank_skill.items():
                 real = by_tank.get(t, ())
-                stuck = sk <= floor + 1e-6 and len(real) >= 20 and float(np.mean(real)) < 0.30
+                was_on = handicap_by_tank.get(str(t), 0) > 0          # hysteresis: on below 30%, off only at 40%
+                stuck = sk <= floor + 1e-6 and len(real) >= 20 and float(np.mean(real)) < (0.40 if was_on else 0.30)
                 new[str(t)] = args.finish_practice if stuck else 0.0
             if new != handicap_by_tank:
                 on = sorted(int(t) for t, p in new.items() if p > 0)
