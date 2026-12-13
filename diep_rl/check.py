@@ -1,4 +1,4 @@
-"""Sanity check for the lab box: is everything on the latest code, built, and running with the right settings?
+"""Sanity check for the training machine: is everything on the latest code, built, and running with the right settings?
 
     cd ~/diep-rl/danny && source .venv/bin/activate && python -m diep_rl.check
 """
@@ -144,6 +144,8 @@ def main():
                 import torch
                 c = torch.load(ck, map_location="cpu", weights_only=False)
                 say(OK if c.get("obs_version", 1) >= 2 else BAD, f"latest.pt is obs version {c.get('obs_version', 1)}", "restart training on the new code")
+                say(OK if c.get("pool_fix") else BAD, "network has the empty-set pooling fix" if c.get("pool_fix") else
+                    "network was trained with the pooling bug", "start a fresh run (no --init) on the new code")
             except Exception as e:
                 say(WARN, f"couldn't read latest.pt: {e}")
         else:

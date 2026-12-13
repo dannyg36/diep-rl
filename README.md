@@ -3,7 +3,7 @@
 PPO self-play agent for a diep.io-style game, trained on a headless copy of
 [diepcustom](https://github.com/abcxff/diepcustom) (vendored in `sim/`, AGPL-3.0).
 
-## Setup (BAIR box)
+## Setup
 
 ```bash
 cd danny/sim && npm install && npx tsup      # builds sim/lib/Headless/main.js
@@ -41,7 +41,7 @@ fraction, value loss, speed). Behaviour charts need a run started after they wer
 ## Validation (held out)
 
 Penta Shot (Rikhil's class) is **never** a training opponent (`HOLDOUT_TANKS` in `configs.py`; `train.py` refuses
-to start if it's in `opponent_tanks`). Score checkpoints against it as training saves them, on the second GPU:
+to start if it's in `opponent_tanks`). Score checkpoints against it as training saves them, on a second GPU if there is one:
 
 ```bash
 python -m diep_rl.validate runs/duel1 --watch      # writes runs/duel1/val.jsonl, shown on the dashboard

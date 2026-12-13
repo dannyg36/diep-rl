@@ -27,7 +27,7 @@ TANK_NAMES = {0: "Tank", 2: "Triplet", 5: "Octo Tank", 10: "Destroyer", 12: "Ove
 
 def load(path, dev):
     ck = upgrade_checkpoint(torch.load(path, map_location=dev))
-    m = Policy(ck["layout"], ck["n_move"], ck["n_aim"], hidden=ck["hidden"]).to(dev)
+    m = Policy(ck["layout"], ck["n_move"], ck["n_aim"], hidden=ck["hidden"], legacy_pool=not ck.get("pool_fix")).to(dev)
     m.load_state_dict(ck["model"])
     return m.eval(), ck
 

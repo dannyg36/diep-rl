@@ -4,7 +4,7 @@
     python -m diep_rl.validate runs/duel1                  # score the checkpoints that exist now, then exit
 
 Writes runs/<run>/val.jsonl (one line per checkpoint), which the dashboard plots.
-Run it on the second GPU (default device cuda:1) so it doesn't slow training.
+Runs on a second GPU when there is one (cuda:1), so it doesn't slow training.
 """
 
 from __future__ import annotations

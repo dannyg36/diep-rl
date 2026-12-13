@@ -22,6 +22,10 @@ from .model import Policy, OBS_VERSION, upgrade_checkpoint
 from .vecenv import DiepVecEnv
 
 
+# The scripted teacher (aim, fire, back off inside 600) beats Spike and Landmine 100% at low skill with full
+# randomization, but not gun classes like Auto 5 / Annihilator, so it only coaches smashers.
+TEACH_TANKS = {38, 50, 51}   # Landmine, Auto Smasher, Spike
+
 def parse_args():
     p = argparse.ArgumentParser()
     p.add_argument("--preset", default="duel", choices=list(PRESETS))
@@ -46,6 +50,9 @@ def parse_args():
     p.add_argument("--init", default=None, help="checkpoint to start from (e.g. duel -> ffa)")
     p.add_argument("--keep-skill", type=int, default=1, help="with --init: start bot difficulty where that run left off (0 = reset to the preset)")
     p.add_argument("--focus", type=int, default=1, help="duel: sample bot classes it loses to more often (0 = uniform)")
+    p.add_argument("--teach", type=float, default=1.0,
+                   help="duel: weight of the scripted teacher (aim at it, fire, back off inside 600) on states vs smasher "
+                        "classes that are in finishing practice (0 = off). Switches off with the practice.")
     p.add_argument("--finish-practice", type=float, default=0.5,
                    help="duel: for bot classes stuck at the lowest skill with <30%% real wins, this share of their games "
                         "start the bot at 20-60%% HP (0 = off). Switches off per class once it wins 30%% of real games.")
@@ -135,6 +142,9 @@ def main():
         ck = upgrade_checkpoint(torch.load(args.init, map_location=dev))
         policy.load_state_dict(ck["model"])
         print(f"initialised from {args.init}")
+        if not ck.get("pool_fix"):
+            print("WARNING: that checkpoint was trained with the empty-set pooling bug; its weights only fit the broken "
+                  "inputs. Training from scratch (no --init) is recommended.", flush=True)
         init_skill = ck.get("bot_skill_by_tank")
         if init_skill is None:  # older checkpoints: take the last logged difficulty from that run's log
             log = Path(args.init).parent / "log.jsonl"
@@ -154,6 +164,7 @@ def main():
     obs_buf = torch.zeros(T, NL, D, device=dev)
     act_buf = torch.zeros(T, NL, 3, dtype=torch.long, device=dev)
     grp_buf = np.full((T, NL), -1, np.int64)  # opponent group of each learner step (index into GROUPS, -1 unknown)
+    teach_buf = torch.zeros(T, NL, dtype=torch.bool, device=dev)  # learner step is vs a class the teacher coaches
     logp_buf = torch.zeros(T, NL, device=dev)
     val_buf = torch.zeros(T, NL, device=dev)
     rew_buf = torch.zeros(T, NL, device=dev)
@@ -168,6 +179,7 @@ def main():
     ep_ret = np.zeros(NL)
     stats = defaultdict(lambda: deque(maxlen=500))
     cur_grp = np.full(NL, -1, np.int64)  # opponent group of the episode each learner slot is in now
+    cur_teach = np.zeros(NL, bool)       # ...and whether the teacher coaches that matchup
     by_tank = defaultdict(lambda: deque(maxlen=100))
 
     # bot-difficulty curriculum (duel), per opponent class: each class has its own top skill, raised when the
@@ -181,6 +193,7 @@ def main():
         print(f"bot difficulty carried over from {args.init}: mean {np.mean(list(tank_skill.values())):.2f}")
     tank_window = defaultdict(lambda: deque(maxlen=60))
     handicap_by_tank: dict = {}                              # finishing practice: class -> chance of a low-HP start
+    teach_set: set = set()                                   # classes the scripted teacher coaches right now
     hc_by_tank = defaultdict(lambda: deque(maxlen=100))      # wins in those practice games (logged, never used to judge)
     if duel and args.curriculum:
         env.set_config({"bot_skill_by_tank": {str(t): s for t, s in tank_skill.items()}})
@@ -209,6 +222,7 @@ def main():
                         actions[idx] = pool.models[mi].act(obs_t[idx], with_value=False)[0].cpu().numpy()
             obs_buf[t] = obs_t[L]; act_buf[t] = a; logp_buf[t] = logp; val_buf[t] = v
             grp_buf[t] = cur_grp
+            teach_buf[t] = torch.from_numpy(cur_teach).to(dev)
 
             te = time.time()
             obs, rew, info, done, ctrl = env.step(actions)
@@ -254,6 +268,7 @@ def main():
                 if info.shape[1] >= 11:  # who each learner is fighting now (for per-group behaviour stats)
                     cur_grp = np.array([GROUPS.index(opp_group(int(tid), bool(sc))) if tid >= 0 else -1
                                         for tid, sc in zip(info[L, 10], ctrl[L + 1])], np.int64)
+                    cur_teach = np.array([bool(sc) and int(tid) in teach_set for tid, sc in zip(info[L, 10], ctrl[L + 1])])
             global_step += NL
 
         # ---- GAE
@@ -300,6 +315,17 @@ def main():
         B = b_obs.shape[0]
         mb = B // args.minibatches
         clipfracs, approx_kl = [], 0.0
+        b_teach = teach_buf.reshape(-1)
+        if args.teach > 0 and b_teach.any():
+            # scripted teacher's action for every coached state: aim at the nearest enemy, fire, move away inside 600
+            Sx = env.spec["layout"]["self"]
+            ang = torch.atan2(b_obs[:, Sx + 2], b_obs[:, Sx + 1])
+            t_aim = torch.round(torch.remainder(ang, 2 * np.pi) / (2 * np.pi) * env.n_aim).long() % env.n_aim
+            away = torch.round(torch.remainder(ang + np.pi, 2 * np.pi) / (np.pi / 4)).long() % 8 + 1
+            t_move = torch.where(b_obs[:, Sx + 3] * 1000 < 600, away, torch.zeros_like(away))
+            b_tact = torch.stack([t_move, t_aim, torch.ones_like(t_aim)], 1)
+            b_teach = b_teach & (b_obs[:, Sx] > 0.5)          # only when the enemy is on screen
+        teach_losses = []
         for _ in range(args.epochs):
             if approx_kl > args.target_kl:
                 break
@@ -314,6 +340,14 @@ def main():
                 v_clip = b_val[i] + (v - b_val[i]).clamp(-args.clip, args.clip)
                 vl = 0.5 * torch.max((v - b_ret[i]) ** 2, (v_clip - b_ret[i]) ** 2).mean()
                 loss = pg + args.vf * vl - args.ent * ent.mean()
+                if args.teach > 0 and b_teach.any():
+                    m = b_teach[i]
+                    if m.any():
+                        ds = policy.dists(policy.actor(b_obs[i][m]))
+                        nll = -sum(d.log_prob(b_tact[i][m][:, k]) for k, d in enumerate(ds))
+                        tl = nll.sum() / len(i)                    # averaged over the minibatch: scales with their share
+                        loss = loss + args.teach * tl
+                        teach_losses.append(nll.mean().item())
                 opt.zero_grad()
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(policy.parameters(), args.max_grad)
@@ -328,7 +362,7 @@ def main():
         if (update + 1) % args.save_every == 0 or update == num_updates - 1:
             ck = {"model": policy.state_dict(), "layout": env.spec["layout"], "n_move": env.n_move,
                   "n_aim": env.n_aim, "hidden": args.hidden, "env": env.spec["config"], "update": update + 1,
-                  "global_step": global_step, "obs_version": OBS_VERSION, "bot_skill_by_tank": {str(t): s for t, s in tank_skill.items()}}
+                  "global_step": global_step, "obs_version": OBS_VERSION, "pool_fix": True, "bot_skill_by_tank": {str(t): s for t, s in tank_skill.items()}}
             torch.save(ck, run / "latest.pt")
             torch.save(ck, run / f"ckpt_{update + 1:06d}.pt")
 
@@ -357,10 +391,15 @@ def main():
                     print(f"finishing practice on for classes {on}", flush=True)
                 handicap_by_tank = new
                 env.set_config({"handicap_by_tank": handicap_by_tank})
+                teach_set = {int(t) for t, p in new.items() if p > 0 and int(t) in TEACH_TANKS} if args.teach > 0 else set()
+                if teach_set:
+                    print(f"teacher coaching classes {sorted(teach_set)}", flush=True)
 
         dt = time.time() - t0
         line = {"update": update + 1, "steps": global_step, "sps": int(T * NL / dt), "env_frac": round(env_time / dt, 2),
-                "loss_pi": round(pg.item(), 4), "loss_v": round(vl.item(), 4), "entropy": round(ent.mean().item(), 3),
+                "loss_pi": round(pg.item(), 4),
+                "teach_share": round(float(b_teach.float().mean().item()) if args.teach > 0 else 0.0, 4),
+                "teach_nll": round(float(np.mean(teach_losses)), 3) if teach_losses else None, "loss_v": round(vl.item(), 4), "entropy": round(ent.mean().item(), 3),
                 "clipfrac": round(float(np.mean(clipfracs)), 3), "kl": round(approx_kl, 4), "pool": len(pool.models) - 1,
                 "elapsed_min": round((time.time() - t_start) / 60, 1)}
         line.update({k: round(v, 3) for k, v in behaviour.items() if v is not None})

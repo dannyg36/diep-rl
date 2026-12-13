@@ -21,13 +21,18 @@ class SetEncoder(nn.Module):
         super().__init__()
         self.net = mlp(feat, hidden, hidden)
         self.out_dim = 2 * hidden
+        # Checkpoints saved before the fix had an empty-set bug (max pool returned -1e4, drowning every other input
+        # after the LayerNorm). They keep that behaviour when loaded so old runs replay exactly as they trained.
+        self.legacy = False
 
     def forward(self, x):  # x [B, K, F], feature 0 = present mask
         mask = x[..., :1]
         h = self.net(x) * mask
-        count = mask.sum(1).clamp(min=1)
-        mean = h.sum(1) / count
-        mx = (h - (1 - mask) * 1e4).max(1).values * (count > 0.5).float()
+        n = mask.sum(1)
+        mean = h.sum(1) / n.clamp(min=1)
+        mx = (h - (1 - mask) * 1e4).max(1).values
+        present = (n.clamp(min=1) if self.legacy else n) > 0.5
+        mx = mx * present.float()                     # empty set -> zeros, not -1e4
         return torch.cat([mean, mx], -1)
 
 
@@ -58,7 +63,8 @@ class Body(nn.Module):
 class Policy(nn.Module):
     """Separate actor and critic bodies so value-loss gradients can't distort the policy features."""
 
-    def __init__(self, layout: dict, n_move: int, n_aim: int, hidden: int = 256, ent_hidden: int = 128):
+    def __init__(self, layout: dict, n_move: int, n_aim: int, hidden: int = 256, ent_hidden: int = 128,
+                 legacy_pool: bool = False):
         super().__init__()
         self.layout = layout
         self.actor = Body(layout, hidden, ent_hidden)
@@ -73,6 +79,12 @@ class Policy(nn.Module):
             nn.init.zeros_(head.bias)
         nn.init.orthogonal_(self.value.weight, 1.0)
         nn.init.zeros_(self.value.bias)
+        self.set_legacy_pool(legacy_pool)
+
+    def set_legacy_pool(self, on: bool):
+        for m in self.modules():
+            if isinstance(m, SetEncoder):
+                m.legacy = on
 
     def dists(self, h):
         return Categorical(logits=self.move(h)), Categorical(logits=self.aim(h)), Categorical(logits=self.fire(h))
