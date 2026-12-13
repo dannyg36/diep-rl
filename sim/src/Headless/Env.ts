@@ -37,6 +37,9 @@ export interface RewardConfig {
     /** Duel: if > 0, the approach shaping only pulls the agent in until it is within this many units
      *  (Phi = -approach * max(0, dist - range_far)/1000), so it closes to firing range but is not paid to touch. */
     range_far?: number;
+    /** Duel: cost per second for every 1000 units the agent is beyond range_far while both are alive
+     *  (not potential-based: it makes staying far away worse, not just getting there). */
+    range_cost?: number;
     /** Duel: extra penalty per fraction of its own max HP lost to body collisions (on top of damage_taken). */
     collision?: number;
     /** Duel: at a timeout, also charge this weight x the HP it still has, as if it had died (1.0 with
@@ -376,6 +379,8 @@ export class HeadlessEnv {
             let rew = r.hp_net ? r.damage_dealt * dOpp - r.damage_taken * dMe
                                : r.damage_dealt * Math.max(0, dOpp) - r.damage_taken * Math.max(0, dMe);
             rew += shaping;
+            if (r.range_cost && alive[0] && alive[1])
+                rew -= r.range_cost * Math.max(0, dist - far) / 1000 * this.cfg.frame_skip / 25;
             if (r.aim_boost && me.lastFire && alive[0] && alive[1] && dist < 2000) {
                 const mt = me.player.tank!.positionData.values, ot = inst.slots[o].player.tank!.positionData.values;
                 const dx = ot.x - mt.x, dy = ot.y - mt.y, n = Math.hypot(dx, dy) || 1;

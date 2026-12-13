@@ -48,7 +48,7 @@ def main():
         from diep_rl import model, configs
         say(OK if getattr(model, "OBS_VERSION", 1) >= 2 else BAD, f"python code has obs version {getattr(model, 'OBS_VERSION', 1)} (need 2)", "git pull")
         r = configs.DUEL["reward"]
-        want = dict(draw=-1.0, draw_vs_ram_hp=True, draw_hp=1.0, hp_net=True, collision=1.0, range_far=900)
+        want = dict(draw=-1.0, draw_vs_ram_hp=True, draw_hp=1.0, hp_net=True, collision=1.0, range_far=900, range_cost=0.02)
         off = {k: r.get(k) for k, v in want.items() if r.get(k) != v}
         say(OK if not off else BAD, "duel rewards are the latest" if not off else f"duel rewards differ: {off}", "git pull")
     except Exception as e:
@@ -114,6 +114,7 @@ def main():
                 ("agent build 0/2/3/0/7/7/7/7", env.get("agent_build") == "0/2/3/0/7/7/7/7"),
                 ("timeout = dying (vs rammers: = being rammed to death)", r.get("draw") == -1.0 and r.get("draw_vs_ram_hp") is True and r.get("draw_hp") == 1.0 and bool(env.get("ram_tank_ids"))),
                 ("damage scored net of healing", r.get("hp_net") is True),
+                ("staying beyond 900 costs (range_cost)", (r.get("range_cost") or 0) > 0),
                 ("collision penalty on", (r.get("collision") or 0) > 0),
                 ("Penta Shot hidden and held out", 14 in (env.get("mask_class_ids") or []) and 14 not in env.get("opponent_tanks", [])),
                 ("class dropout on", (env.get("class_dropout") or 0) > 0),
