@@ -40,6 +40,7 @@ DUEL = dict(
     agent_build="0/2/3/0/7/7/7/7",
     agent_priority=["move", "reload", "damage", "pen", "body", "maxhp"],
     mask_class_ids=HOLDOUT_TANKS,   # held-out classes show only their descriptor, never their identity
+    ram_tank_ids=sorted(RAM_TANKS),  # rammer bots, for reward draw_vs_ram_hp
     class_dropout=0.25,             # hide an enemy's class 25% of the time so the descriptor gets used
     start_level=[45, 45],
     opponent_start_level=[45, 45],
@@ -58,9 +59,10 @@ DUEL = dict(
     # aim_boost: small per-step bonus for thrusting at the enemy (max ~0.45 over a full 90 s game)
     # Gunner Booster: paid to close in until it is within range_far units (nothing for getting closer than that),
     # and collisions cost extra on top of the normal damage_taken.
-    # A timeout scores exactly like dying (draw -1 plus the HP it still has, draw_hp): running out the clock never
-    # beats fighting, and is never worse than dying (so no reason to suicide). Only a kill scores above -2.
-    reward=dict(win=1, loss=-1, draw=-1.0, damage_dealt=1.0, damage_taken=1.0, approach=0.25, aim_boost=0.0004,
+    # A timeout scores exactly like dying from where it stands: draw (-1, the loss) + draw_hp (the HP it still has).
+    # Against a scripted rammer, draw_vs_ram_hp also charges the collision penalty on that HP, as if the rammer had
+    # rammed it away, so outlasting a rammer costs exactly what being rammed to death would.
+    reward=dict(win=1, loss=-1, draw=-1.0, draw_vs_ram_hp=True, damage_dealt=1.0, damage_taken=1.0, approach=0.25, aim_boost=0.0004,
                 range_far=900, collision=1.0, draw_hp=1.0, hp_net=True),
 )
 
@@ -77,6 +79,7 @@ FFA = dict(
     agent_build="0/2/3/0/7/7/7/7",
     agent_priority=["move", "reload", "damage", "pen", "body", "maxhp"],
     mask_class_ids=HOLDOUT_TANKS,   # held-out classes show only their descriptor, never their identity
+    ram_tank_ids=sorted(RAM_TANKS),  # rammer bots, for reward draw_vs_ram_hp
     class_dropout=0.25,             # hide an enemy's class 25% of the time so the descriptor gets used
     start_level=[1, 45],
     opponent_start_level=[1, 45],

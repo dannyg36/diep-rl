@@ -45,6 +45,9 @@ export interface RewardConfig {
     /** Duel: score HP changes net of healing (opponent regen takes back damage reward, its own regen gives back
      *  damage penalty). Over a game the damage terms then equal start-to-end HP lost, so chip-and-regen can't be farmed. */
     hp_net?: boolean;
+    /** Duel: at a timeout against a scripted rammer (ram_tank_ids), also charge `collision` x the HP it still has, i.e.
+     *  score the timeout exactly as if the rammer had rammed that remaining HP away: same total as dying to the rammer. */
+    draw_vs_ram_hp?: boolean;
 }
 
 export interface EnvConfig {
@@ -73,6 +76,8 @@ export interface EnvConfig {
     opponent_weights?: Record<string, number>;
     /** Classes whose one-hot identity is hidden from every observation (held-out opponents). */
     mask_class_ids?: number[];
+    /** Duel: scripted opponent classes that count as rammers for `reward.draw_vs_ram_hp`. */
+    ram_tank_ids?: number[];
     /** Chance, per observation, that an enemy's class one-hot is hidden (descriptor still shown). Training only. */
     class_dropout?: number;
     dr_scale: number;
@@ -374,7 +379,11 @@ export class HeadlessEnv {
             me.prevHp = hp[s]; me.prevOppHp = hp[o];
             if (over) {
                 const outcome = alive[s] && !alive[o] ? 1 : !alive[s] && alive[o] ? -1 : 0;
+                const oppSlot = inst.slots[o];
+                const vsRammer = !!r.draw_vs_ram_hp && oppSlot.controller === Controller.Scripted
+                    && (this.cfg.ram_tank_ids ?? []).includes(me.oppTank);
                 rew += outcome > 0 ? r.win : outcome < 0 ? r.loss : r.draw;
+                if (outcome === 0 && vsRammer) rew -= (r.collision ?? 0) * Math.max(0, hp[s]);
                 if (outcome === 0 && r.draw_hp) rew -= r.draw_hp * Math.max(0, hp[s]);
                 this.done[idx] = 1;
                 this.writeInfo(idx, outcome, me, inst);
