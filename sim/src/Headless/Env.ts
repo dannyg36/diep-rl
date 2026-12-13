@@ -76,6 +76,10 @@ export interface EnvConfig {
     opponent_weights?: Record<string, number>;
     /** Classes whose one-hot identity is hidden from every observation (held-out opponents). */
     mask_class_ids?: number[];
+    /** Duel "finishing practice": per opponent class, chance a game starts that (scripted) bot at reduced HP. */
+    handicap_by_tank?: Record<string, number>;
+    /** HP fraction range for finishing-practice starts. */
+    handicap_hp?: [number, number];
     /** Duel: scripted opponent classes that count as rammers for `reward.draw_vs_ram_hp`. */
     ram_tank_ids?: number[];
     /** Chance, per observation, that an enemy's class one-hot is hidden (descriptor still shown). Training only. */
@@ -124,8 +128,8 @@ export const DEFAULT_CONFIG: EnvConfig = {
 // outcome, score, level, kills, opponent tank id, episode ticks,
 // body contacts, contacts it initiated, ram damage dealt (duel), ram damage taken  (damage in HP),
 // [10] current opponent tank id, filled EVERY step (for the episode the returned observation belongs to),
-// [11] bullet damage dealt (duel), [12] bullet damage taken  (HP)
-export const INFO_DIM = 13;
+// [11] bullet damage dealt (duel), [12] bullet damage taken  (HP), [13] finishing-practice start HP of the opponent (0 = normal)
+export const INFO_DIM = 14;
 
 export const enum Controller { Policy = 0, Scripted = 1 }
 
@@ -162,6 +166,9 @@ interface GameInstance {
     startTick: number;
     /** Duel: last distance between the two tanks (for approach shaping). */
     prevDist: number;
+    /** Duel "finishing practice": start the scripted opponent at this HP fraction (0 = normal game). */
+    handicap: number;
+    handicapApplied: boolean;
 }
 
 function duelDistance(inst: GameInstance): number {
@@ -347,6 +354,12 @@ export class HeadlessEnv {
     private evalDuel(gi: number, inst: GameInstance, timeout: boolean) {
         const r = this.cfg.reward;
         const [a, b] = inst.slots;
+        if (inst.handicap > 0 && !inst.handicapApplied) {  // finishing practice: knock the bot down, without paying the agent for it
+            inst.handicapApplied = true;
+            const t = b.player.tank;
+            if (t && b.player.isAlive()) t.healthData.health = Math.max(1, t.healthData.values.maxHealth * inst.handicap);
+            a.prevOppHp = b.player.healthFrac(); b.prevHp = b.player.healthFrac();
+        }
         const alive = [a.player.isAlive(), b.player.isAlive()];
         const hp = [a.player.healthFrac(), b.player.healthFrac()];
         const over = timeout || !alive[0] || !alive[1];
@@ -439,6 +452,7 @@ export class HeadlessEnv {
         this.info[o + 9] = slot.player.damageTaken.ram;
         this.info[o + 11] = other ? other.player.damageTaken.bullet : 0;
         this.info[o + 12] = slot.player.damageTaken.bullet;
+        this.info[o + 13] = inst.handicap;
     }
 
     // ------------------------------------------------------------------ construction
@@ -458,13 +472,16 @@ export class HeadlessEnv {
         const shapes = randInt(cfg.shapes);
         const game = new GameServer(makeArenaClass(size, shapes), "headless");
         game.physics = this.samplePhysics();
-        const inst: GameInstance = { game, slots: [], startTick: game.tick, prevDist: 0 };
+        const inst: GameInstance = { game, slots: [], startTick: game.tick, prevDist: 0, handicap: 0, handicapApplied: false };
         for (let s = 0; s < cfg.slots_per_game; ++s) inst.slots.push(this.newSlot(game, s, inst.slots));
         if (cfg.mode === "duel") {
             inst.slots[0].oppTank = inst.slots[1].player.tank!.currentTank;
             inst.slots[1].oppTank = inst.slots[0].player.tank!.currentTank;
             for (let s = 0; s < 2; ++s) inst.slots[s].prevOppHp = inst.slots[1 - s].player.healthFrac();
             inst.prevDist = duelDistance(inst);
+            const opp = inst.slots[1];
+            const p = opp.controller === Controller.Scripted ? (cfg.handicap_by_tank?.[String(inst.slots[0].oppTank)] ?? 0) : 0;
+            if (p > 0 && Math.random() < p) inst.handicap = randRange(cfg.handicap_hp ?? [0.2, 0.6]);
         }
         return inst;
     }

@@ -46,6 +46,9 @@ def parse_args():
     p.add_argument("--init", default=None, help="checkpoint to start from (e.g. duel -> ffa)")
     p.add_argument("--keep-skill", type=int, default=1, help="with --init: start bot difficulty where that run left off (0 = reset to the preset)")
     p.add_argument("--focus", type=int, default=1, help="duel: sample bot classes it loses to more often (0 = uniform)")
+    p.add_argument("--finish-practice", type=float, default=0.5,
+                   help="duel: for bot classes stuck at the lowest skill with <30%% real wins, this share of their games "
+                        "start the bot at 20-60%% HP (0 = off). Switches off per class once it wins 30%% of real games.")
     p.add_argument("--snapshot-every", type=int, default=25, help="updates between opponent-pool snapshots")
     p.add_argument("--pool-size", type=int, default=24)
     p.add_argument("--p-latest", type=float, default=0.4, help="chance a policy opponent is the current weights")
@@ -177,6 +180,8 @@ def main():
                 tank_skill[int(t)] = float(v)
         print(f"bot difficulty carried over from {args.init}: mean {np.mean(list(tank_skill.values())):.2f}")
     tank_window = defaultdict(lambda: deque(maxlen=60))
+    handicap_by_tank: dict = {}                              # finishing practice: class -> chance of a low-HP start
+    hc_by_tank = defaultdict(lambda: deque(maxlen=100))      # wins in those practice games (logged, never used to judge)
     if duel and args.curriculum:
         env.set_config({"bot_skill_by_tank": {str(t): s for t, s in tank_skill.items()}})
 
@@ -220,7 +225,11 @@ def main():
                     stats["ram_taken"].append(info[i, 9])
                     if info.shape[1] >= 13:
                         stats["bullet_dealt"].append(info[i, 11]); stats["bullet_taken"].append(info[i, 12])
-                if duel:
+                practice = duel and info.shape[1] >= 14 and info[i, 13] > 0
+                if practice:   # finishing-practice game: not a real result, keep it out of every win rate and curriculum
+                    hc_by_tank[int(info[i, 4])].append(outcome > 0)
+                    stats["win_practice"].append(outcome > 0)
+                elif duel:
                     kind = "bot" if opp_scripted[j] else "self"
                     stats[f"win_{kind}"].append(outcome > 0)
                     stats[f"loss_{kind}"].append(outcome < 0)
@@ -333,6 +342,21 @@ def main():
             if changes:
                 env.set_config({"bot_skill_by_tank": {str(t): s for t, s in tank_skill.items()}})
                 print("curriculum: " + " ".join(changes), flush=True)
+        if duel and args.finish_practice > 0 and tank_skill and (update + 1) % 10 == 0:
+            # finishing practice for classes stuck at the skill floor that it rarely beats in real (full-HP) games
+            floor = min(tank_skill.values())
+            new = {}
+            for t, sk in tank_skill.items():
+                real = by_tank.get(t, ())
+                stuck = sk <= floor + 1e-6 and len(real) >= 20 and float(np.mean(real)) < 0.30
+                new[str(t)] = args.finish_practice if stuck else 0.0
+            if new != handicap_by_tank:
+                on = sorted(int(t) for t, p in new.items() if p > 0)
+                was = sorted(int(t) for t, p in handicap_by_tank.items() if p > 0)
+                if on != was:
+                    print(f"finishing practice on for classes {on}", flush=True)
+                handicap_by_tank = new
+                env.set_config({"handicap_by_tank": handicap_by_tank})
 
         dt = time.time() - t0
         line = {"update": update + 1, "steps": global_step, "sps": int(T * NL / dt), "env_frac": round(env_time / dt, 2),
@@ -350,6 +374,9 @@ def main():
             line["bot_skill_by_tank"] = {k: v for k, v in sorted(tank_skill.items())}
             if duel and args.focus:
                 line["opp_weight_by_tank"] = opp_w
+            if duel and args.finish_practice > 0:
+                line["practice_by_tank"] = {t: p for t, p in sorted(handicap_by_tank.items()) if p > 0}
+                line["win_practice_by_tank"] = {str(k): round(float(np.mean(v)), 2) for k, v in sorted(hc_by_tank.items()) if len(v) >= 5}
         print(json.dumps(line), flush=True)
         with open(run / "log.jsonl", "a") as f:
             f.write(json.dumps(line) + "\n")

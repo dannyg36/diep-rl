@@ -118,6 +118,7 @@ def main():
                 ("Penta Shot hidden and held out", 14 in (env.get("mask_class_ids") or []) and 14 not in env.get("opponent_tanks", [])),
                 ("class dropout on", (env.get("class_dropout") or 0) > 0),
                 ("focus on losing matchups", args.get("focus", 0) == 1),
+                ("finishing practice on", (args.get("finish_practice") or 0) > 0),
             ]
             for name, good in checks:
                 say(OK if good else BAD, name, "restart training after git pull + npx tsup (it started on old code)")
@@ -134,6 +135,9 @@ def main():
             if last.get("sps") and last["sps"] < 8000:
                 say(WARN, f"speed {last['sps']} steps/s is low (expect ~12-14k with 20 workers)", "look for other processes using the CPU")
             print(f"        mean bot skill now {last.get('bot_skill')}")
+            pr = next((json.loads(l).get("practice_by_tank") for l in reversed(log.read_text().strip().splitlines()) if '"practice_by_tank"' in l), None)
+            if pr is not None:
+                print(f"        finishing practice on for classes: {sorted(int(t) for t in pr) or 'none'}")
         ck = d / "latest.pt"
         if ck.exists():
             try:
