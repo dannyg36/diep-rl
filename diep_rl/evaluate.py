@@ -43,6 +43,9 @@ def main():
     p.add_argument("--deterministic", action="store_true")
     p.add_argument("--skill", type=float, default=1.0, help="bot skill 0..1 (1 = full strength)")
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    p.add_argument("--opponent", nargs="*", default=None,
+                   help='bot classes to play, by name, e.g. --opponent "Penta Shot" Triplet (default: the training classes)')
+    p.add_argument("--seed", type=int, default=12345)
     a = p.parse_args()
     dev = torch.device(a.device)
 
@@ -53,9 +56,15 @@ def main():
     if not a.randomize:
         cfg.update(dr_scale=0.0, latency_ticks=[2, 2], obs_noise=0, obs_drop=0)
     cfg.update(class_dropout=0.0, mask_class_ids=HOLDOUT_TANKS)
+    if a.opponent:
+        by_name = {n.lower().replace(" ", ""): t for t, n in TANK_NAMES.items()}
+        bad = [n for n in a.opponent if n.lower().replace(" ", "") not in by_name]
+        if bad:
+            raise SystemExit(f"unknown tank {bad}; e.g. {', '.join(sorted(TANK_NAMES.values())[:8])} ...")
+        cfg.update(opponent_tanks=[by_name[n.lower().replace(" ", "")] for n in a.opponent])
     opp = load(a.vs, dev)[0] if a.vs else None
 
-    env = DiepVecEnv(a.workers, cfg, seed=12345)
+    env = DiepVecEnv(a.workers, cfg, seed=a.seed)
     obs, ctrl = env.reset()
     L = np.nonzero(env.is_learner)[0]
     results, by_tank = [], defaultdict(list)
