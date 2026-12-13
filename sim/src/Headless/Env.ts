@@ -19,6 +19,7 @@ import {
     tanksAvailableAt, upgradePathTo,
 } from "./Tanks";
 import { OBS_DIM, ObsNoise, WorldSnapshot, maskedClassIds, snapshotWorld, writeObservation } from "./Observation";
+import { ShotHooks } from "./ShotHooks";
 
 export interface RewardConfig {
     win: number;
@@ -132,7 +133,9 @@ export const DEFAULT_CONFIG: EnvConfig = {
 // body contacts, contacts it initiated, ram damage dealt (duel), ram damage taken  (damage in HP),
 // [10] current opponent tank id, filled EVERY step (for the episode the returned observation belongs to),
 // [11] bullet damage dealt (duel), [12] bullet damage taken  (HP), [13] finishing-practice start HP of the opponent (0 = normal)
-export const INFO_DIM = 14;
+/** Distance bands for the shot counter: <500, 500-700, 700-900, 900-1200, 1200+. Info columns 14..23 = [fired, hit] per band. */
+export const SHOT_BINS = [500, 700, 900, 1200];
+export const INFO_DIM = 24;
 
 export const enum Controller { Policy = 0, Scripted = 1 }
 
@@ -161,6 +164,8 @@ interface Slot {
     prevScore: number;
     prevKills: number;
     oppTank: number;
+    /** Front-gun shots this episode by distance band (SHOT_BINS): [fired, hit] pairs. */
+    shots: number[];
 }
 
 interface GameInstance {
@@ -235,6 +240,7 @@ export class HeadlessEnv {
         this.agentBuild = parseBuild(this.cfg.agent_build);
         this.applyMask();
         this.agentPriority = this.cfg.agent_priority.map(statByName);
+        this.installShotHooks();
     }
 
     /** Everything needed to draw one game (for videos): world coordinates, side 0 = slot 0's team. */
@@ -442,6 +448,36 @@ export class HeadlessEnv {
         }
     }
 
+    /** Duel shot counter: each front-gun bullet is filed under the distance it was fired from, and counted as a hit
+     *  the first time it damages the opposing tank's body (bullets, drones and shapes don't count). */
+    private shotTrack = new WeakMap<object, { slot: Slot; bin: number; target: object; hit: boolean }>();
+    private installShotHooks() {
+        if (this.cfg.mode !== "duel") return;
+        ShotHooks.fire = (b: any) => {
+            if (!b.barrelEntity || b.barrelEntity.definition?.angle !== 0) return;
+            for (const inst of this.games) {
+                if (!inst) continue;
+                for (let s = 0; s < inst.slots.length; ++s) {
+                    const sl = inst.slots[s];
+                    if (sl.player.tank !== b.tank) continue;
+                    const target = inst.slots[1 - s]?.player.tank;
+                    if (!target) return;
+                    const d = duelDistance(inst);
+                    let bin = 0; while (bin < SHOT_BINS.length && d >= SHOT_BINS[bin]) ++bin;
+                    sl.shots[2 * bin] += 1;
+                    this.shotTrack.set(b, { slot: sl, bin, target, hit: false });
+                    return;
+                }
+            }
+        };
+        ShotHooks.hit = (a: any, t: any) => {
+            const r = this.shotTrack.get(a);
+            if (!r || r.hit || t !== r.target) return;
+            r.hit = true;
+            r.slot.shots[2 * r.bin + 1] += 1;
+        };
+    }
+
     private writeInfo(idx: number, outcome: number, slot: Slot, inst: GameInstance) {
         const o = idx * INFO_DIM;
         this.info[o] = outcome;
@@ -458,6 +494,7 @@ export class HeadlessEnv {
         this.info[o + 11] = other ? other.player.damageTaken.bullet : 0;
         this.info[o + 12] = slot.player.damageTaken.bullet;
         this.info[o + 13] = inst.handicap;
+        for (let k = 0; k < 10; ++k) this.info[o + 14 + k] = slot.shots[k];
     }
 
     // ------------------------------------------------------------------ construction
@@ -559,6 +596,7 @@ export class HeadlessEnv {
             epStartTick: game.tick,
             prevHp: player.healthFrac(), prevOppHp: 1, prevScore: player.score, prevKills: 0, prevRam: 0, prevMaxHp: 1,
             oppTank: -1,
+            shots: new Array(10).fill(0),
         };
     }
 

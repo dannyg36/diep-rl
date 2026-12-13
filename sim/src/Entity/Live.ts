@@ -21,6 +21,7 @@ import ObjectEntity from "./Object";
 import { Entity } from "../Native/Entity";
 import { StyleFlags, EntityTags } from "../Const/Enums";
 import { HealthGroup } from "../Native/FieldGroups";
+import { ShotHooks } from "../Headless/ShotHooks";
 
 /**
  * An Abstract class for all entities with health.
@@ -86,6 +87,7 @@ export default class LivingEntity extends ObjectEntity {
 
         entity1.receiveDamage(entity2, damage2to1);
         entity2.receiveDamage(entity1, damage1to2);
+        if (ShotHooks.hit) { ShotHooks.hit(entity1, entity2); ShotHooks.hit(entity2, entity1); }
     }
 
     /** Called when the entity receives damage from another . */

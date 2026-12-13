@@ -46,6 +46,8 @@ def main():
     p.add_argument("--opponent", nargs="*", default=None,
                    help='bot classes to play, by name, e.g. --opponent "Penta Shot" Triplet (default: the training classes)')
     p.add_argument("--seed", type=int, default=12345)
+    p.add_argument("--seconds", type=float, default=None,
+                   help="game length before a timeout draw (default: the run's, 90 s). The real match has no timer.")
     a = p.parse_args()
     dev = torch.device(a.device)
 
@@ -62,12 +64,15 @@ def main():
         if bad:
             raise SystemExit(f"unknown tank {bad}; e.g. {', '.join(sorted(TANK_NAMES.values())[:8])} ...")
         cfg.update(opponent_tanks=[by_name[n.lower().replace(" ", "")] for n in a.opponent])
+    if a.seconds:
+        cfg["max_game_ticks"] = int(a.seconds * 25)
     opp = load(a.vs, dev)[0] if a.vs else None
 
     env = DiepVecEnv(a.workers, cfg, seed=a.seed)
     obs, ctrl = env.reset()
     L = np.nonzero(env.is_learner)[0]
     results, by_tank = [], defaultdict(list)
+    shots = np.zeros(10)   # front-gun shots by distance band: [fired, hit] x 5 (needs the shot counter in the sim)
     while len(results) < a.episodes:
         x = torch.from_numpy(obs).to(dev)
         act = np.zeros((env.num_slots, 3), np.int32)
@@ -78,11 +83,20 @@ def main():
         obs, rew, info, done, ctrl = env.step(act)
         for i in L[done[L] == 1]:
             results.append(info[i, 0])
+            if info.shape[1] >= 24:
+                shots += info[i, 14:24]
             by_tank[int(info[i, 4])].append(info[i, 0])
     env.close()
 
     r = np.array(results)
     print(f"{len(r)} episodes: win {np.mean(r > 0):.1%}  loss {np.mean(r < 0):.1%}  draw {np.mean(r == 0):.1%}")
+    if shots.sum() > 0:
+        bands = ["under 500", "500-700", "700-900", "900-1200", "over 1200"]
+        fired = shots[0::2]
+        print("front-gun shots by distance when fired: hit rate (hits / shots, share of all shots)")
+        for k, b in enumerate(bands):
+            print(f"  {b:>10}: {shots[2*k+1] / max(fired[k], 1):5.1%}  ({int(shots[2*k+1])} / {int(fired[k])}, {fired[k] / fired.sum():.0%} of shots)")
+        print(f"  {'overall':>10}: {shots[1::2].sum() / fired.sum():5.1%}")
     if not a.vs:
         print("\nper opponent class (win / loss / n):")
         for t, v in sorted(by_tank.items(), key=lambda kv: -np.mean(np.array(kv[1]) > 0)):
