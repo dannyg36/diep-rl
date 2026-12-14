@@ -163,6 +163,7 @@ def main():
     p.add_argument("--episodes", type=int, default=3)
     p.add_argument("--opponent", nargs="*", default=None, help="tank names/ids to sample from (default: training opponents)")
     p.add_argument("--self", dest="vs_self", action="store_true", help="play against a copy of itself")
+    p.add_argument("--vs", default=None, metavar="CKPT", help="play against another checkpoint, e.g. an older one of the same run")
     p.add_argument("--skill", type=float, default=1.0, help="bot skill 0..1 (1 = full strength)")
     p.add_argument("--deterministic", action="store_true", help="always take the most likely action (default: sample, like training)")
     p.add_argument("--seconds", type=float, default=None, help="cap game length (default: the run's)")
@@ -187,6 +188,11 @@ def main():
     torch.set_num_threads(2)  # don't fight the training workers for cores
     dev = torch.device(a.device)
     model, ck = load(a.ckpt, dev)
+    vs_model, vs_name = None, None
+    if a.vs:
+        vs_model, vs_ck = load(a.vs, dev)
+        a.vs_self = True  # both tanks are policies: no scripted bot
+        vs_name = f"{Path(a.vs).parent.name}-{Path(a.vs).stem.replace('ckpt_', '')} ({vs_ck.get('global_step', 0) / 1e6:.0f}M steps)"
     cfg = copy.deepcopy(ck["env"])
     cfg.update(num_games=1, keep_final_render=True, dr_scale=0.0, latency_ticks=[1, 2], obs_noise=0.0, obs_drop=0.0,
                class_dropout=0.0, mask_class_ids=HOLDOUT_TANKS, close_start=None, fast_build_frac=a.fast,
@@ -195,16 +201,9 @@ def main():
         cfg["opponent_tanks"] = [_tank_id(n) for n in a.opponent]
     rival_name = None
     if a.rival:
-        # The rival controller (JavaScript) plays a level-45 Penta Shot with his build 7/7/7/7/5/0/0/0 in server order,
-        # i.e. 0/0/0/5/7/7/7/7 in our display order, and sees the same screen frame it gets in its own simulator.
-        root = Path(__file__).resolve().parents[2] / "rikhil"
-        mp = Path(a.rival) if a.rival.endswith(".json") else root / "models" / f"{a.rival.lower()}.json"
-        if not mp.exists():
-            raise SystemExit(f"no model {mp}; run git pull to get the rikhil/ folder")
-        rival_name = mp.stem.capitalize()
-        cfg.update(p_scripted=1.0, opponent_tanks=[14], handicap_by_tank={}, external=dict(
-            module=str(root / "season4" / "agents.js"), weights=json.loads(mp.read_text()),
-            tank=14, build="0/0/0/5/7/7/7/7", name=f"{rival_name} (rival)"))
+        from .evaluate import rival_patch
+        rp, rival_name = rival_patch(a.rival)
+        cfg.update(rp)
     if a.seconds:
         cfg["max_game_ticks"] = int(a.seconds * TPS)
     fps = TPS / cfg.get("frame_skip", 2)
@@ -221,7 +220,7 @@ def main():
     while len(saved) < a.episodes:
         st = env.render_state(0, 0)
         opp = next((t for t in st["tanks"] if t["side"] == 1), None)
-        opp_name = "itself" if a.vs_self else f"{rival_name} (rival)" if rival_name else TANK_NAMES.get(opp["tank"], "?") if opp else "?"
+        opp_name = vs_name if vs_name else "itself" if a.vs_self else f"{rival_name} (rival)" if rival_name else TANK_NAMES.get(opp["tank"], "?") if opp else "?"
         hud = f"Booster agent ({step_tag / 1e6:.0f}M steps) vs {opp_name}" + ("" if a.vs_self or rival_name else f" · bot skill {a.skill:.0%}") \
               + f"   ·   game {len(saved) + 1}/{a.episodes}   ·   {st['tick'] / TPS:4.1f}s"
         frames.append((st, hud))
@@ -229,6 +228,10 @@ def main():
         with torch.no_grad():
             act = model.act(torch.as_tensor(obs, device=dev), deterministic=a.deterministic, with_value=False)[0]
         act = act.cpu().numpy().astype(np.int32)
+        if vs_model is not None:  # slot 1 is the other checkpoint
+            with torch.no_grad():
+                act[1:] = vs_model.act(torch.as_tensor(obs[1:], device=dev), deterministic=a.deterministic,
+                                       with_value=False)[0].cpu().numpy().astype(np.int32)
         obs, rew, info, done, ctrl = env.step(act)
 
         if done[0]:

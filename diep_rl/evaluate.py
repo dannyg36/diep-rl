@@ -25,6 +25,22 @@ TANK_NAMES = {0: "Tank", 2: "Triplet", 5: "Octo Tank", 10: "Destroyer", 12: "Ove
               50: "Auto Smasher", 51: "Spike", 52: "Factory", 54: "Skimmer", 55: "Rocketeer"}
 
 
+def rival_patch(model: str) -> tuple[dict, str]:
+    """Env settings to fight the rival Penta bot (JavaScript, in the repo's rikhil/ folder) instead of our bots.
+    It plays a level-45 Penta Shot with his build 7/7/7/7/5/0/0/0 in server order (0/0/0/5/7/7/7/7 in our display
+    order) and sees the same screen frame it gets in its own simulator. model: a name from rikhil/models or a .json."""
+    import json
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2] / "rikhil"
+    mp = Path(model) if model.endswith(".json") else root / "models" / f"{model.lower()}.json"
+    if not mp.exists():
+        raise SystemExit(f"no model {mp}; run git pull to get the rikhil/ folder")
+    name = mp.stem.capitalize()
+    return dict(p_scripted=1.0, opponent_tanks=[14], handicap_by_tank={}, opponent_weights=None, external=dict(
+        module=str(root / "season4" / "agents.js"), weights=json.loads(mp.read_text()),
+        tank=14, build="0/0/0/5/7/7/7/7", name=f"{name} (rival)")), name
+
+
 def load(path, dev):
     ck = upgrade_checkpoint(torch.load(path, map_location=dev))
     m = Policy(ck["layout"], ck["n_move"], ck["n_aim"], hidden=ck["hidden"], legacy_pool=not ck.get("pool_fix")).to(dev)
@@ -46,6 +62,8 @@ def main():
     p.add_argument("--opponent", nargs="*", default=None,
                    help='bot classes to play, by name, e.g. --opponent "Penta Shot" Triplet (default: the training classes)')
     p.add_argument("--seed", type=int, default=12345)
+    p.add_argument("--rival", nargs="?", const="tempo", default=None, metavar="MODEL",
+                   help="fight the rival Penta bot: a model name from the repo's rikhil/models (default tempo) or a .json")
     p.add_argument("--fast", type=float, default=0.0,
                    help="share of gun/drone bots with the fast 0/0/0/5/7/7/7/7 build (0 = usual slow builds, 1 = all fast)")
     p.add_argument("--seconds", type=float, default=None,
@@ -66,6 +84,8 @@ def main():
         if bad:
             raise SystemExit(f"unknown tank {bad}; e.g. {', '.join(sorted(TANK_NAMES.values())[:8])} ...")
         cfg.update(opponent_tanks=[by_name[n.lower().replace(" ", "")] for n in a.opponent])
+    if a.rival:
+        cfg.update(rival_patch(a.rival)[0])
     if a.seconds:
         cfg["max_game_ticks"] = int(a.seconds * 25)
     opp = load(a.vs, dev)[0] if a.vs else None
