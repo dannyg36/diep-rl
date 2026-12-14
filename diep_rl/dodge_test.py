@@ -61,7 +61,7 @@ def main():
         cfg = copy.deepcopy(ck.get("env", DUEL)); cfg.pop("external", None)
         cfg.update(mode="duel", slots_per_game=2, learner_slots=1, num_games=a.games, p_scripted=1.0,
                    bot_skill=[a.skill, a.skill], dr_scale=0.0, latency_ticks=[2, 2], obs_noise=0, obs_drop=0,
-                   class_dropout=0.0, mask_class_ids=HOLDOUT_TANKS, close_start=None, fast_build_frac=a.fast,
+                   class_dropout=0.0, close_start=None, fast_build_frac=a.fast,
                    opponent_tanks=[tank], opponent_weights=None)
         env = DiepVecEnv(a.workers, cfg, seed=4321)
         obs, _ = env.reset()

@@ -38,10 +38,10 @@ Progress and ETA, win rates (vs bots / vs past self), held-out validation vs Pen
 (aim error toward the enemy, fighting distance, firing, idling, game length) and PPO health (entropy, KL, clip
 fraction, value loss, speed). Behaviour charts need a run started after they were added to `train.py`.
 
-## Validation (held out)
+## Validation
 
-Penta Shot (Rikhil's class) is **never** a training opponent (`HOLDOUT_TANKS` in `configs.py`; `train.py` refuses
-to start if it's in `opponent_tanks`). Score checkpoints against it as training saves them, on a second GPU if there is one:
+Penta Shot was held out of training for the 1v1; it is now a normal training class (`HOLDOUT_TANKS` in `configs.py`
+is empty). `validate` still scores each checkpoint against full-strength Penta Shot, on a second GPU if there is one:
 
 ```bash
 python -m diep_rl.validate runs/duel1 --watch      # writes runs/duel1/val.jsonl, shown on the dashboard

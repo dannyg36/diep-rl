@@ -8,9 +8,9 @@ PENTA_SHOT = 14
 # Scripted-bot classes (same as Env.ts DEFAULT_OPPONENT_TANKS). Landmine is id 38 (the engine enum says 37).
 OPPONENT_TANKS = [14, 2, 42, 5, 18, 29, 39, 21, 22, 28, 49, 25, 23, 24, 51, 50, 38,
                   12, 26, 52, 17, 48, 34, 35, 33, 32, 40, 43, 54, 55, 10, 20]
-# Held-out validation classes: never used as training opponents (Rikhil's agent is a Penta Shot).
-# diep_rl.validate scores checkpoints against these.
-HOLDOUT_TANKS = [PENTA_SHOT]
+# Held-out validation classes: never used as training opponents, and their identity is hidden from the agent.
+# Penta Shot used to be held out for the 1v1; it is a normal training class now. diep_rl.validate still tracks Penta.
+HOLDOUT_TANKS: list[int] = []
 
 # Opponent groups for stats (match the bots' archetypes in sim/src/Headless/Tanks.ts).
 RAM_TANKS = {23, 24, 38, 50, 51}                     # Booster, Fighter, Landmine, Auto Smasher, Spike

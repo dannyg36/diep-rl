@@ -120,7 +120,7 @@ def main():
                 ("half of gun/drone bots use the fast build", env.get("fast_build_frac") == 0.5),
                 ("range cost off (as the best checkpoint, fix3/2650, was trained)", not r.get("range_cost")),
                 ("collision penalty on", (r.get("collision") or 0) > 0),
-                ("Penta Shot hidden and held out", 14 in (env.get("mask_class_ids") or []) and 14 not in env.get("opponent_tanks", [])),
+                ("Penta Shot is a training opponent", 14 in env.get("opponent_tanks", []) and 14 not in (env.get("mask_class_ids") or [])),
                 ("class dropout on", (env.get("class_dropout") or 0) > 0),
                 ("focus on losing matchups", args.get("focus", 0) == 1),
                 ("learning rate anneals (--lr-final)", args.get("lr_final") is not None),

@@ -18,7 +18,9 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from .configs import HOLDOUT_TANKS
+from .configs import HOLDOUT_TANKS, PENTA_SHOT
+
+VAL_TANKS = HOLDOUT_TANKS or [PENTA_SHOT]  # no held-out class any more: keep tracking Penta
 from .evaluate import load
 from .vecenv import DiepVecEnv
 
@@ -31,8 +33,8 @@ def score(ckpt: Path, episodes: int, workers: int, games: int, dev, seed: int, s
     leaked = sorted(trained_on & set(HOLDOUT_TANKS))
     # match conditions: 1v1 at 45, scripted held-out opponent, no randomization
     cfg.update(mode="duel", slots_per_game=2, learner_slots=1, num_games=games, p_scripted=1.0,
-               opponent_tanks=HOLDOUT_TANKS, dr_scale=0.0, latency_ticks=[1, 2], obs_noise=0, obs_drop=0,
-               class_dropout=0.0, mask_class_ids=HOLDOUT_TANKS, close_start=None, fast_build_frac=0.0,
+               opponent_tanks=VAL_TANKS, dr_scale=0.0, latency_ticks=[1, 2], obs_noise=0, obs_drop=0,
+               class_dropout=0.0, close_start=None, fast_build_frac=0.0,
                start_level=[45, 45], opponent_start_level=[45, 45], bot_skill=[skill, skill])
     cfg.pop("bot_skill_by_tank", None)
     env = DiepVecEnv(workers, cfg, seed=seed)  # fixed seed: every checkpoint faces the same games
@@ -81,7 +83,7 @@ def main():
                 print("waiting for the next checkpoint (training saves one every --save-every updates)...", flush=True)
         for c in todo:
             waiting_since = None
-            print(f"scoring {c.name} ({a.episodes} games vs held-out {HOLDOUT_TANKS})...", flush=True)
+            print(f"scoring {c.name} ({a.episodes} games vs {VAL_TANKS})...", flush=True)
             try:
                 res = score(c, a.episodes, a.workers, a.games, dev, a.seed)
                 if a.easy_skill < 1.0:

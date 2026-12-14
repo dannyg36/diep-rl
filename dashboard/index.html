@@ -137,8 +137,8 @@ th { color: var(--text-secondary); font-weight: 500; }
     <div class="card" id="c-draw"></div>
   </div>
 
-  <h2>Validation (held out)</h2>
-  <p class="sub">Each saved checkpoint vs Penta Shot bots, a class it never trains against. Same 200 games every time, no randomization. Run <code>python -m diep_rl.validate runs/&lt;run&gt; --watch</code> to fill this in.</p>
+  <h2>Validation: Penta Shot</h2>
+  <p class="sub">Each saved checkpoint vs Penta Shot bots (held out in older runs, a normal training class now). Same 200 games every time, no randomization. Run <code>python -m diep_rl.validate runs/&lt;run&gt; --watch</code> to fill this in.</p>
   <div class="grid2">
     <div class="card" id="c-val"></div>
     <div class="card" id="c-val-easy"></div>
@@ -146,7 +146,7 @@ th { color: var(--text-secondary); font-weight: 500; }
 
   <h2>What it has learned</h2>
   <p class="sub">How the current policy plays, measured from its own games each update.</p>
-  <p class="sub">Win rate vs bots, split by kind of opponent. Each group's line is the average over its classes (equal weight); bot skill shows how hard those bots currently are. Training opponents only: Penta Shot is held out.</p>
+  <p class="sub">Win rate vs bots, split by kind of opponent. Each group's line is the average over its classes (equal weight); bot skill shows how hard those bots currently are.</p>
   <div class="grid3">
     <div class="card"><div id="g-bullet-chart"></div><div class="classes" id="g-bullet"></div></div>
     <div class="card"><div id="g-ram-chart"></div><div class="classes" id="g-ram"></div></div>
@@ -367,7 +367,7 @@ function render() {
   const penta = latest(rows, "win_vs_bot_by_tank");
   const val = data.val || [];
   const vl = val[val.length - 1], vp = val[val.length - 2];
-  let vtxt = vl ? `held out · update ${vl.update}` : "held out · not run yet", vdir = "";
+  let vtxt = vl ? `update ${vl.update}` : "not run yet", vdir = "";
   if (vl && vp) { const d = vl.val_win - vp.val_win; vtxt = `${d > 0 ? "▲" : d < 0 ? "▼" : "■"} ${Math.abs(d * 100).toFixed(1)} pts vs previous checkpoint`; vdir = d > 0 ? "up" : d < 0 ? "down" : ""; }
   if (vl && vl.leaked && vl.leaked.length) { vtxt = "not clean: trained on held-out class"; vdir = "down"; }
   if (vl && vl.val_loss != null) vtxt = `loss ${fmt.pct(vl.val_loss)} · draw ${fmt.pct(vl.val_draw ?? Math.max(0, 1 - vl.val_win - vl.val_loss))}` + (vtxt ? ` · ${vtxt}` : "");

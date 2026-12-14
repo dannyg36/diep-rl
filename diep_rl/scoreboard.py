@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from .configs import DUEL, HOLDOUT_TANKS
+from .configs import DUEL, HOLDOUT_TANKS, PENTA_SHOT
 from .evaluate import TANK_NAMES, load
 from .vecenv import DiepVecEnv
 
@@ -35,7 +35,7 @@ def play(model, ck, dev, tanks: list[int], fast: float, per_class: int, workers:
     cfg.pop("bot_skill_by_tank", None)
     cfg.update(mode="duel", slots_per_game=2, learner_slots=1, num_games=games, p_scripted=1.0, bot_skill=[1.0, 1.0],
                dr_scale=0.0, latency_ticks=[2, 2], obs_noise=0, obs_drop=0, class_dropout=0.0,
-               mask_class_ids=HOLDOUT_TANKS, close_start=None, fast_build_frac=fast, handicap_by_tank={},
+               close_start=None, fast_build_frac=fast, handicap_by_tank={},
                opponent_weights=None, opponent_tanks=list(tanks))
     env = DiepVecEnv(workers, cfg, seed=seed)
     obs, _ = env.reset()
@@ -66,7 +66,7 @@ def wld(outcomes: list[float]) -> tuple[float, float, float]:
 def score(path: str, a, dev) -> dict:
     model, ck = load(path, dev)
     train_tanks = [t for t in DUEL["opponent_tanks"] if t not in HOLDOUT_TANKS]
-    all_tanks = train_tanks + list(HOLDOUT_TANKS)
+    all_tanks = train_tanks + [t for t in HOLDOUT_TANKS + [PENTA_SHOT] if t not in train_tanks]
     shooters = [t for t in all_tanks if t not in RAM_AND_THRUSTER]
     t0 = time.time()
     print(f"{path}: slow builds, {len(all_tanks)} classes x {a.per_class} games...", flush=True)
@@ -84,7 +84,7 @@ def score(path: str, a, dev) -> dict:
     res = dict(ckpt=str(path), update=ck.get("update"), steps=ck.get("global_step"), per_class=a.per_class,
                mean_win=float(np.mean([r["win"] for r in train])), mean_loss=float(np.mean([r["loss"] for r in train])),
                worst5=[(r["name"], round(r["win"], 3)) for r in sorted(train, key=lambda r: r["win"])[:5]],
-               penta=rows[HOLDOUT_TANKS[0]] if HOLDOUT_TANKS else None,
+               penta=rows.get(PENTA_SHOT),
                classes={str(t): r for t, r in rows.items()}, minutes=round((time.time() - t0) / 60, 1))
     with open(Path(path).parent / "scoreboard.jsonl", "a") as fh:
         fh.write(json.dumps(res) + "\n")
