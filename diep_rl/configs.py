@@ -62,10 +62,11 @@ DUEL = dict(
     # A timeout scores exactly like dying from where it stands: draw (-1, the loss) + draw_hp (the HP it still has).
     # Against a scripted rammer, draw_vs_ram_hp also charges the collision penalty on that HP, as if the rammer had
     # rammed it away, so outlasting a rammer costs exactly what being rammed to death would.
-    # range_cost: every second spent beyond range_far costs 0.02 per 1000 units, so sniping from max range for a
-    # whole game costs about 0.5 (a kill is worth 2), pushing it to fight inside 900.
+    # range_cost: cost per second for every 1000 units beyond range_far. Off (0): at 0.02 (run fix4) it pulled the
+    # agent in and finished weaker bots more often, but lost far more to full-strength spread shooters like Penta.
+    # The best checkpoint so far (fix3 update 2650) was trained without it.
     reward=dict(win=1, loss=-1, draw=-1.0, draw_vs_ram_hp=True, damage_dealt=1.0, damage_taken=1.0, approach=0.25, aim_boost=0.0004,
-                range_far=900, collision=1.0, draw_hp=1.0, hp_net=True, range_cost=0.02),
+                range_far=900, collision=1.0, draw_hp=1.0, hp_net=True, range_cost=0.0),
 )
 
 # Stage 2: FFA. Several tanks, shapes, everyone spawns at a random level and levels up through the path.
