@@ -79,6 +79,9 @@ export const BUILD_RAM = "5/7/7/0/0/0/7/7";
 /** Smasher line: max movement like a human player (the old 10/10/10/0/0/0/0/3 left them too slow to catch a Booster). */
 export const BUILD_SMASHER = "3/10/10/0/0/0/0/10";
 export const BUILD_DRONE = "0/3/0/7/7/7/7/2";
+/** Standard glass-cannon build with max movement (the rival's Penta build). Gun, sniper, trap and drone bots
+ *  use it instead of their usual build with probability fast_build_frac, so training sees both slow and fast shooters. */
+export const BUILD_FAST = "0/0/0/5/7/7/7/7";
 
 /** Archetype and stat build per tank class for scripted bots. Anything unlisted is a "gunner". */
 const ARCHETYPES: Partial<Record<number, Archetype>> = {
@@ -96,8 +99,9 @@ export function archetypeOf(tank: number): Archetype {
     return ARCHETYPES[tank] ?? "gunner";
 }
 
-export function defaultBuildFor(tank: number): string {
+export function defaultBuildFor(tank: number, fast = false): string {
     const a = archetypeOf(tank);
+    if (fast && a !== "rammer" && a !== "thruster") return BUILD_FAST;
     if (a === "rammer") return BUILD_SMASHER;
     if (a === "thruster") return BUILD_RAM;
     if (a === "drone") return BUILD_DRONE;

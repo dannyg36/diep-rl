@@ -168,6 +168,8 @@ def main():
     p.add_argument("--seconds", type=float, default=None, help="cap game length (default: the run's)")
     p.add_argument("--out", default=None, help="output folder (default: <run>/videos)")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--fast", type=float, default=0.0,
+                   help="share of gun/drone bots with the fast 0/0/0/5/7/7/7/7 build (0 = usual slow builds, 1 = all fast)")
     p.add_argument("--hq", action="store_true", help="smoother edges (much slower to draw)")
     p.add_argument("--rival", nargs="?", const="tempo", default=None, metavar="MODEL",
                    help="fight the rival Penta bot instead: a model name from the repo's rikhil/models (default tempo) or a path to its .json")
@@ -187,7 +189,7 @@ def main():
     model, ck = load(a.ckpt, dev)
     cfg = copy.deepcopy(ck["env"])
     cfg.update(num_games=1, keep_final_render=True, dr_scale=0.0, latency_ticks=[1, 2], obs_noise=0.0, obs_drop=0.0,
-               class_dropout=0.0, mask_class_ids=HOLDOUT_TANKS, close_start=None,
+               class_dropout=0.0, mask_class_ids=HOLDOUT_TANKS, close_start=None, fast_build_frac=a.fast,
                p_scripted=0.0 if a.vs_self else 1.0, bot_skill=[a.skill, a.skill])
     if a.opponent:
         cfg["opponent_tanks"] = [_tank_id(n) for n in a.opponent]

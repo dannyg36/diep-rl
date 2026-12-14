@@ -63,7 +63,7 @@ def main():
         newest_src = max(p.stat().st_mtime for p in src.glob("*.ts"))
         fresh = lib.stat().st_mtime >= newest_src - 1
         built = lib.read_text(errors="ignore")
-        has_desc = "tankDescriptor" in built and "close_start" in built and "3/10/10/0/0/0/0/10" in built
+        has_desc = "tankDescriptor" in built and "close_start" in built and "3/10/10/0/0/0/0/10" in built and "0/0/0/5/7/7/7/7" in built and "fast_build_frac" in built
         say(OK if fresh and has_desc else BAD,
             "sim build is up to date" if fresh and has_desc else "sim build is older than its source (or missing descriptors)",
             "cd sim && npx tsup   (then restart training: running workers keep the old build)")
@@ -117,6 +117,7 @@ def main():
                 ("damage scored net of healing", r.get("hp_net") is True),
                 ("damage dealt reward 1.5", r.get("damage_dealt") == 1.5),
                 ("40% of games start close (300-700 apart)", (env.get("close_start") or [0])[0] > 0),
+                ("half of gun/drone bots use the fast build", env.get("fast_build_frac") == 0.5),
                 ("range cost off (as the best checkpoint, fix3/2650, was trained)", not r.get("range_cost")),
                 ("collision penalty on", (r.get("collision") or 0) > 0),
                 ("Penta Shot hidden and held out", 14 in (env.get("mask_class_ids") or []) and 14 not in env.get("opponent_tanks", [])),

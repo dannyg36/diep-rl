@@ -34,7 +34,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("tanks", nargs="+", help="bot classes, e.g. Triplet Octo Penta Spike (repeat a name for two of it)")
     p.add_argument("--skill", type=float, default=1.0, help="0..1, like training (1 = full strength)")
-    p.add_argument("--build", default=None, help='override stats, e.g. "0/2/3/7/7/7/7/0" (regen/hp/body/bspd/pen/dmg/reload/move)')
+    p.add_argument("--build", default=None, help='override stats, e.g. "0/2/3/7/7/7/7/0" or "0/0/0/5/7/7/7/7" (regen/hp/body/bspd/pen/dmg/reload/move)')
     p.add_argument("--near", type=float, default=900, help="spawn this far from the first browser player (0 = random spot)")
     p.add_argument("--respawn", action="store_true", help="respawn 3 s after dying")
     p.add_argument("--gamemode", default="ffa")

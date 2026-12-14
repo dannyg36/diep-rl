@@ -31,7 +31,7 @@ def score(ckpt: Path, episodes: int, workers: int, games: int, dev, seed: int, s
     # match conditions: 1v1 at 45, scripted held-out opponent, no randomization
     cfg.update(mode="duel", slots_per_game=2, learner_slots=1, num_games=games, p_scripted=1.0,
                opponent_tanks=HOLDOUT_TANKS, dr_scale=0.0, latency_ticks=[1, 2], obs_noise=0, obs_drop=0,
-               class_dropout=0.0, mask_class_ids=HOLDOUT_TANKS, close_start=None,
+               class_dropout=0.0, mask_class_ids=HOLDOUT_TANKS, close_start=None, fast_build_frac=0.0,
                start_level=[45, 45], opponent_start_level=[45, 45], bot_skill=[skill, skill])
     cfg.pop("bot_skill_by_tank", None)
     env = DiepVecEnv(workers, cfg, seed=seed)  # fixed seed: every checkpoint faces the same games

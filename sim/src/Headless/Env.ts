@@ -78,6 +78,8 @@ export interface EnvConfig {
     /** Evaluation only: an outside controller plays the opponent (see External.ts). build is in display
      *  order (regen/maxhp/body/bspeed/pen/dmg/reload/move); module/weights are read by the worker. */
     external?: { module: string; weights: any; tank: number; build: string; name?: string };
+    /** Share of gun/sniper/trap/drone bots that get the fast glass-cannon build instead of their usual one. */
+    fast_build_frac?: number;
     /** Scripted-bot skill, sampled per bot from this range (see BotBrain.random). */
     bot_skill: [number, number];
     /** Per-class override of the top of the skill range (curriculum per opponent class); range is [hi - 0.3, hi]. */
@@ -603,7 +605,8 @@ export class HeadlessEnv {
                 tankId = pool[pool.length - 1];
                 for (let k = 0; k < pool.length; ++k) { if ((u -= ws[k]) <= 0) { tankId = pool[k]; break; } }
             } else tankId = pick(pool);
-            player.spawn({ level, path: upgradePathTo(tankId), build: parseBuild(defaultBuildFor(tankId)),
+            const fast = Math.random() < (cfg.fast_build_frac ?? 0);
+            player.spawn({ level, path: upgradePathTo(tankId), build: parseBuild(defaultBuildFor(tankId, fast)),
                            priority: defaultPriorityFor(tankId), x, y, name: "bot" });
             const hi = cfg.bot_skill_by_tank?.[String(tankId)];
             brain = BotBrain.random(tankId, hi === undefined ? randRange(cfg.bot_skill) : randRange([Math.max(0, hi - 0.3), hi]));

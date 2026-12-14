@@ -52,6 +52,8 @@ DUEL = dict(
     # 40% of training games start point-blank (300-700 apart) so it practises close fights, where its shots land.
     # Evaluation, validation and videos turn this off so their numbers stay comparable.
     close_start=[0.4, 300, 700],
+    # half of gun/sniper/trap/drone bots get the fast glass-cannon build (0/0/0/5/7/7/7/7), half their usual slow one
+    fast_build_frac=0.5,
     opponent_tanks=TRAIN_OPPONENTS,
     bot_skill=[0.0, 0.1],  # starting difficulty; train.py raises it as the agent wins (curriculum)
     dr_scale=1.0,

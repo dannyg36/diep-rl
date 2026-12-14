@@ -46,6 +46,8 @@ def main():
     p.add_argument("--opponent", nargs="*", default=None,
                    help='bot classes to play, by name, e.g. --opponent "Penta Shot" Triplet (default: the training classes)')
     p.add_argument("--seed", type=int, default=12345)
+    p.add_argument("--fast", type=float, default=0.0,
+                   help="share of gun/drone bots with the fast 0/0/0/5/7/7/7/7 build (0 = usual slow builds, 1 = all fast)")
     p.add_argument("--seconds", type=float, default=None,
                    help="game length before a timeout draw (default: the run's, 90 s). The real match has no timer.")
     a = p.parse_args()
@@ -57,7 +59,7 @@ def main():
                p_scripted=0.0 if a.vs else 1.0, bot_skill=[a.skill, a.skill])
     if not a.randomize:
         cfg.update(dr_scale=0.0, latency_ticks=[2, 2], obs_noise=0, obs_drop=0)
-    cfg.update(class_dropout=0.0, mask_class_ids=HOLDOUT_TANKS, close_start=None)
+    cfg.update(class_dropout=0.0, mask_class_ids=HOLDOUT_TANKS, close_start=None, fast_build_frac=a.fast)
     if a.opponent:
         by_name = {n.lower().replace(" ", ""): t for t, n in TANK_NAMES.items()}
         bad = [n for n in a.opponent if n.lower().replace(" ", "") not in by_name]
