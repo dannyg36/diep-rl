@@ -95,6 +95,7 @@ def main():
     obs, ctrl = env.reset()
     L = np.nonzero(env.is_learner)[0]
     results, by_tank = [], defaultdict(list)
+    dealt, taken = [], []   # per game: HP of damage the agent dealt to / took from the enemy tank (bullet + ram)
     shots = np.zeros(10)   # front-gun shots by distance band: [fired, hit] x 5 (needs the shot counter in the sim)
     while len(results) < a.episodes:
         x = torch.from_numpy(obs).to(dev)
@@ -106,6 +107,8 @@ def main():
         obs, rew, info, done, ctrl = env.step(act)
         for i in L[done[L] == 1]:
             results.append(info[i, 0])
+            if info.shape[1] >= 13:
+                dealt.append(info[i, 11] + info[i, 8]); taken.append(info[i, 12] + info[i, 9])
             if info.shape[1] >= 24:
                 shots += info[i, 14:24]
             by_tank[int(info[i, 4])].append(info[i, 0])
@@ -113,6 +116,9 @@ def main():
 
     r = np.array(results)
     print(f"{len(r)} episodes: win {np.mean(r > 0):.1%}  loss {np.mean(r < 0):.1%}  draw {np.mean(r == 0):.1%}")
+    if dealt:
+        print(f"damage per game: dealt {np.mean(dealt):.0f} HP, taken {np.mean(taken):.0f} HP; "
+              f"games where it landed any damage: {np.mean(np.array(dealt) > 0):.0%}")
     if shots.sum() > 0:
         bands = ["under 500", "500-700", "700-900", "900-1200", "over 1200"]
         fired = shots[0::2]
