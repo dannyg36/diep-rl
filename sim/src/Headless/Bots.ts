@@ -154,9 +154,9 @@ export class BotBrain {
             if (worst < Infinity) { mx = dodgeX; my = dodgeY; }
         }
 
-        // stay off the walls
+        // stay off the walls, except a rammer chasing a tank (it should pin a target against the wall, not stop 300 short)
         const a = game.arena.arenaData.values;
-        const margin = 300;
+        const margin = (this.archetype === "rammer" || this.archetype === "thruster") && fighting ? 0 : 300;
         if (px - a.leftX < margin) mx += 1;
         if (a.rightX - px < margin) mx -= 1;
         if (py - a.topY < margin) my += 1;

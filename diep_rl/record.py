@@ -187,7 +187,7 @@ def main():
     model, ck = load(a.ckpt, dev)
     cfg = copy.deepcopy(ck["env"])
     cfg.update(num_games=1, keep_final_render=True, dr_scale=0.0, latency_ticks=[1, 2], obs_noise=0.0, obs_drop=0.0,
-               class_dropout=0.0, mask_class_ids=HOLDOUT_TANKS,
+               class_dropout=0.0, mask_class_ids=HOLDOUT_TANKS, close_start=None,
                p_scripted=0.0 if a.vs_self else 1.0, bot_skill=[a.skill, a.skill])
     if a.opponent:
         cfg["opponent_tanks"] = [_tank_id(n) for n in a.opponent]

@@ -49,6 +49,9 @@ DUEL = dict(
     # on or near screen: the agent has no memory/minimap, so off-screen spawns mostly became timeout draws.
     # For the live match, agree a close start with --spawn.
     spawn_dist=[600, 2200],
+    # 40% of training games start point-blank (300-700 apart) so it practises close fights, where its shots land.
+    # Evaluation, validation and videos turn this off so their numbers stay comparable.
+    close_start=[0.4, 300, 700],
     opponent_tanks=TRAIN_OPPONENTS,
     bot_skill=[0.0, 0.1],  # starting difficulty; train.py raises it as the agent wins (curriculum)
     dr_scale=1.0,
@@ -65,7 +68,7 @@ DUEL = dict(
     # range_cost: cost per second for every 1000 units beyond range_far. Off (0): at 0.02 (run fix4) it pulled the
     # agent in and finished weaker bots more often, but lost far more to full-strength spread shooters like Penta.
     # The best checkpoint so far (fix3 update 2650) was trained without it.
-    reward=dict(win=1, loss=-1, draw=-1.0, draw_vs_ram_hp=True, damage_dealt=1.0, damage_taken=1.0, approach=0.25, aim_boost=0.0004,
+    reward=dict(win=1, loss=-1, draw=-1.0, draw_vs_ram_hp=True, damage_dealt=1.5, damage_taken=1.0, approach=0.25, aim_boost=0.0004,
                 range_far=900, collision=1.0, draw_hp=1.0, hp_net=True, range_cost=0.0),
 )
 

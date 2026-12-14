@@ -76,7 +76,8 @@ export type Archetype = "gunner" | "sniper" | "rammer" | "thruster" | "drone" | 
 
 export const BUILD_BULLET = "0/2/3/7/7/7/7/0";
 export const BUILD_RAM = "5/7/7/0/0/0/7/7";
-export const BUILD_SMASHER = "10/10/10/0/0/0/0/3";
+/** Smasher line: max movement like a human player (the old 10/10/10/0/0/0/0/3 left them too slow to catch a Booster). */
+export const BUILD_SMASHER = "3/10/10/0/0/0/0/10";
 export const BUILD_DRONE = "0/3/0/7/7/7/7/2";
 
 /** Archetype and stat build per tank class for scripted bots. Anything unlisted is a "gunner". */

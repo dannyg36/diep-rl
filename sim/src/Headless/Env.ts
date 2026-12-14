@@ -72,6 +72,8 @@ export interface EnvConfig {
     arena_size: [number, number];
     shapes: [number, number];
     spawn_dist: [number, number];
+    /** Duel, training only: [share, min, max]. That share of games starts the two tanks min..max apart instead of spawn_dist. */
+    close_start?: [number, number, number];
     opponent_tanks: number[];
     /** Evaluation only: an outside controller plays the opponent (see External.ts). build is in display
      *  order (regen/maxhp/body/bspeed/pen/dmg/reload/move); module/weights are read by the worker. */
@@ -546,10 +548,12 @@ export class HeadlessEnv {
         if (this.cfg.mode === "duel" && s === 1 && others[0]?.player.tank) {
             const t = others[0].player.tank;
             const x0 = t.positionData.values.x, y0 = t.positionData.values.y;
+            const cs = this.cfg.close_start;
+            const range: [number, number] = cs && Math.random() < cs[0] ? [cs[1], cs[2]] : this.cfg.spawn_dist;
             for (let i = 0; i < 20; ++i) {
-                const d = randRange(this.cfg.spawn_dist), ang = Math.random() * Math.PI * 2;
+                const d = randRange(range), ang = Math.random() * Math.PI * 2;
                 const x = clampX(x0 + Math.cos(ang) * d), y = clampY(y0 + Math.sin(ang) * d);
-                if (Math.hypot(x - x0, y - y0) >= this.cfg.spawn_dist[0] * 0.8) return [x, y];
+                if (Math.hypot(x - x0, y - y0) >= range[0] * 0.8) return [x, y];
             }
             return [clampX(-x0), clampY(-y0)];
         }

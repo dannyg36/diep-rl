@@ -57,7 +57,7 @@ def main():
                p_scripted=0.0 if a.vs else 1.0, bot_skill=[a.skill, a.skill])
     if not a.randomize:
         cfg.update(dr_scale=0.0, latency_ticks=[2, 2], obs_noise=0, obs_drop=0)
-    cfg.update(class_dropout=0.0, mask_class_ids=HOLDOUT_TANKS)
+    cfg.update(class_dropout=0.0, mask_class_ids=HOLDOUT_TANKS, close_start=None)
     if a.opponent:
         by_name = {n.lower().replace(" ", ""): t for t, n in TANK_NAMES.items()}
         bad = [n for n in a.opponent if n.lower().replace(" ", "") not in by_name]
