@@ -7,6 +7,7 @@
 Writes MP4s to <run>/videos/. Needs: pip install pillow imageio-ffmpeg   (or ffmpeg on PATH).
 Blue = the agent, red = its opponent. The camera follows the fight.
 """
+import json
 import argparse
 import copy
 import math
@@ -168,6 +169,8 @@ def main():
     p.add_argument("--out", default=None, help="output folder (default: <run>/videos)")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--hq", action="store_true", help="smoother edges (much slower to draw)")
+    p.add_argument("--rival", nargs="?", const="tempo", default=None, metavar="MODEL",
+                   help="fight the rival Penta bot instead: a model name from the repo's rikhil/models (default tempo) or a path to its .json")
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     a = p.parse_args()
 
@@ -188,6 +191,18 @@ def main():
                p_scripted=0.0 if a.vs_self else 1.0, bot_skill=[a.skill, a.skill])
     if a.opponent:
         cfg["opponent_tanks"] = [_tank_id(n) for n in a.opponent]
+    rival_name = None
+    if a.rival:
+        # The rival controller (JavaScript) plays a level-45 Penta Shot with his build 7/7/7/7/5/0/0/0 in server order,
+        # i.e. 0/0/0/5/7/7/7/7 in our display order, and sees the same screen frame it gets in its own simulator.
+        root = Path(__file__).resolve().parents[2] / "rikhil"
+        mp = Path(a.rival) if a.rival.endswith(".json") else root / "models" / f"{a.rival.lower()}.json"
+        if not mp.exists():
+            raise SystemExit(f"no model {mp}; run git pull to get the rikhil/ folder")
+        rival_name = mp.stem.capitalize()
+        cfg.update(p_scripted=1.0, opponent_tanks=[14], handicap_by_tank={}, external=dict(
+            module=str(root / "season4" / "agents.js"), weights=json.loads(mp.read_text()),
+            tank=14, build="0/0/0/5/7/7/7/7", name=f"{rival_name} (rival)"))
     if a.seconds:
         cfg["max_game_ticks"] = int(a.seconds * TPS)
     fps = TPS / cfg.get("frame_skip", 2)
@@ -204,8 +219,8 @@ def main():
     while len(saved) < a.episodes:
         st = env.render_state(0, 0)
         opp = next((t for t in st["tanks"] if t["side"] == 1), None)
-        opp_name = "itself" if a.vs_self else TANK_NAMES.get(opp["tank"], "?") if opp else "?"
-        hud = f"Booster agent ({step_tag / 1e6:.0f}M steps) vs {opp_name}" + ("" if a.vs_self else f" · bot skill {a.skill:.0%}") \
+        opp_name = "itself" if a.vs_self else f"{rival_name} (rival)" if rival_name else TANK_NAMES.get(opp["tank"], "?") if opp else "?"
+        hud = f"Booster agent ({step_tag / 1e6:.0f}M steps) vs {opp_name}" + ("" if a.vs_self or rival_name else f" · bot skill {a.skill:.0%}") \
               + f"   ·   game {len(saved) + 1}/{a.episodes}   ·   {st['tick'] / TPS:4.1f}s"
         frames.append((st, hud))
 
@@ -223,7 +238,7 @@ def main():
             def _fmt(d):
                 return " ".join(f"{k} {v}" for k, v in d.items() if v) or "none"
             result = "WIN" if outcome > 0 else "LOSS" if outcome < 0 else "DRAW (timeout)"
-            path = out / f"{Path(a.ckpt).stem}_{len(saved) + 1:02d}_{result.split()[0].lower()}_vs_{opp_name.replace(' ', '')}.mp4"
+            path = out / f"{Path(a.ckpt).stem}_{len(saved) + 1:02d}_{result.split()[0].lower()}_vs_{opp_name.replace(' ', '').replace('(', '').replace(')', '')}.mp4"
             enc = Encoder(path, fps)
             rend.cx = None
             for st_, hud_ in frames:

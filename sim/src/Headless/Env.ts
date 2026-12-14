@@ -14,6 +14,7 @@ import { PHYSICS_KEYS, PhysicsParams, defaultPhysicsParams } from "../Physics/Pa
 import { Stat } from "../Const/Enums";
 import { HeadlessPlayer } from "./Player";
 import { BotBrain } from "./Bots";
+import { External, ExternalAgent, captureFor, toInputs } from "./External";
 import {
     DEFAULT_OPPONENT_TANKS, StatName, defaultBuildFor, defaultPriorityFor, parseBuild, statByName,
     tanksAvailableAt, upgradePathTo,
@@ -72,6 +73,9 @@ export interface EnvConfig {
     shapes: [number, number];
     spawn_dist: [number, number];
     opponent_tanks: number[];
+    /** Evaluation only: an outside controller plays the opponent (see External.ts). build is in display
+     *  order (regen/maxhp/body/bspeed/pen/dmg/reload/move); module/weights are read by the worker. */
+    external?: { module: string; weights: any; tank: number; build: string; name?: string };
     /** Scripted-bot skill, sampled per bot from this range (see BotBrain.random). */
     bot_skill: [number, number];
     /** Per-class override of the top of the skill range (curriculum per opponent class); range is [hi - 0.3, hi]. */
@@ -151,6 +155,8 @@ interface Slot {
     player: HeadlessPlayer;
     controller: Controller;
     brain: BotBrain | null;
+    /** Outside controller, called every tick (evaluation only). */
+    ext: ExternalAgent | null;
     delay: number;
     noise: ObsNoise;
     queue: QueuedAction[];
@@ -325,8 +331,8 @@ export class HeadlessEnv {
                     const angle = (aim / cfg.n_aim) * Math.PI * 2;
                     slot.queue.push({ at, mx: MOVE_DIRS[mv][0], my: MOVE_DIRS[mv][1], angle, aimX: 0, aimY: 0, world: false, fire });
                     slot.lastMove = mv; slot.lastAimCos = Math.cos(angle); slot.lastAimSin = Math.sin(angle); slot.lastFire = fire ? 1 : 0;
-                } else {
-                    const d = slot.brain!.decide(game, world, slot.player, cfg.frame_skip);
+                } else if (slot.brain) {
+                    const d = slot.brain.decide(game, world, slot.player, cfg.frame_skip);
                     slot.queue.push({ at, mx: d.mx, my: d.my, angle: 0, aimX: d.aimX, aimY: d.aimY, world: true, fire: d.fire });
                 }
             }
@@ -335,6 +341,11 @@ export class HeadlessEnv {
             for (let k = 0; k < cfg.frame_skip; ++k) {
                 game.step(() => {
                     for (const slot of inst.slots) {
+                        if (slot.ext && slot.player.isAlive()) {
+                            const view = captureFor(game, slot.player, game.tick - inst.startTick);
+                            const d = toInputs(view, slot.ext(view.frame));
+                            slot.cur = { at: game.tick, mx: d.mx, my: d.my, angle: 0, aimX: d.aimX, aimY: d.aimY, world: true, fire: d.fire } as any;
+                        }
                         while (slot.queue.length && slot.queue[0].at <= game.tick) slot.cur = slot.queue.shift()!;
                         const a = slot.cur;
                         const p = slot.player;
@@ -566,10 +577,17 @@ export class HeadlessEnv {
         const player = new HeadlessPlayer(game);
         const [x, y] = this.spawnPoint(game, s, others);
         let brain: BotBrain | null = null;
+        let ext: ExternalAgent | null = null;
 
         if (controller === Controller.Policy) {
             const level = randInt(isLearner ? cfg.start_level : cfg.opponent_start_level);
             player.spawn({ level, path: cfg.agent_path, build: this.agentBuild, priority: this.agentPriority, x, y, name: "agent" });
+        } else if (cfg.external && External.create) {
+            const X = cfg.external;
+            player.spawn({ level: randInt(cfg.opponent_start_level), path: upgradePathTo(X.tank), build: parseBuild(X.build),
+                           priority: defaultPriorityFor(X.tank), x, y, name: X.name ?? "external" });
+            const ad = game.arena.arenaData.values;
+            ext = External.create(Math.round(ad.rightX - ad.leftX));
         } else {
             const level = randInt(cfg.opponent_start_level);
             const pool = cfg.mode === "duel" ? cfg.opponent_tanks : tanksAvailableAt(level, cfg.opponent_tanks);
@@ -588,7 +606,7 @@ export class HeadlessEnv {
         }
 
         return {
-            player, controller, brain,
+            player, controller, brain, ext,
             delay: randInt(cfg.latency_ticks),
             noise: { posSigma: Math.random() * cfg.obs_noise, dropProb: Math.random() * cfg.obs_drop, classDrop: cfg.class_dropout ?? 0 } as any,
             queue: [], cur: null,

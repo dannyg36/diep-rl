@@ -24,6 +24,11 @@ console.log = toStderr; console.info = toStderr; console.warn = toStderr; consol
 import { HeadlessEnv, INFO_DIM } from "./Env";
 import { OBS_DIM, OBS_LAYOUT } from "./Observation";
 import { NUM_TANK_IDS } from "./Tanks";
+import { External } from "./External";
+import { pathToFileURL } from "url";
+
+// A real dynamic import (the bundler would turn import() into require()).
+const importModule = new Function("u", "return import(u)") as (u: string) => Promise<any>;
 
 /** Seeded Math.random (mulberry32) so a worker's run is reproducible from its seed. */
 function seedRandom(seed: number) {
@@ -60,6 +65,16 @@ function handle(type: number, payload: Buffer) {
     switch (type) {
         case 1: {
             const cfg = JSON.parse(payload.toString("utf8"));
+            if (cfg.external && !External.create) {
+                // Load the outside controller first; Python waits for the INIT reply, so nothing else arrives meanwhile.
+                importModule(pathToFileURL(cfg.external.module).href).then(mod => {
+                    const make = mod.createAgent;
+                    if (typeof make !== "function") throw new Error(cfg.external.module + " has no createAgent export");
+                    External.create = (side: number) => make(cfg.external.weights, side);
+                    handle(type, payload);
+                }).catch(err => { console.error(err); process.exit(1); });
+                return;
+            }
             seedRandom(cfg.seed ?? 0);
             env = new HeadlessEnv(cfg);
             reply(Buffer.from(JSON.stringify({
