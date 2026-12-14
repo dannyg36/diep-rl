@@ -77,7 +77,9 @@ export interface EnvConfig {
     opponent_tanks: number[];
     /** Evaluation only: an outside controller plays the opponent (see External.ts). build is in display
      *  order (regen/maxhp/body/bspeed/pen/dmg/reload/move); module/weights are read by the worker. */
-    external?: { module: string; weights: any; tank: number; build: string; name?: string };
+    /** An external (JavaScript) bot, e.g. the rival's. frac: share of scripted opponents it replaces (default 1 = all);
+     *  hp: its starting HP fraction (default 1). Its games report opponent id RIVAL_ID. */
+    external?: { module: string; weights: any; tank: number; build: string; name?: string; frac?: number; hp?: number };
     /** Share of gun/sniper/trap/drone bots that get the fast glass-cannon build instead of their usual one. */
     fast_build_frac?: number;
     /** Scripted-bot skill, sampled per bot from this range (see BotBrain.random). */
@@ -144,6 +146,8 @@ export const DEFAULT_CONFIG: EnvConfig = {
 /** Distance bands for the shot counter: <500, 500-700, 700-900, 900-1200, 1200+. Info columns 14..23 = [fired, hit] per band. */
 export const SHOT_BINS = [500, 700, 900, 1200];
 export const INFO_DIM = 24;
+/** Opponent id reported in info for games against the external (rival) bot. */
+export const RIVAL_ID = 100;
 
 export const enum Controller { Policy = 0, Scripted = 1 }
 
@@ -534,11 +538,16 @@ export class HeadlessEnv {
         if (cfg.mode === "duel") {
             inst.slots[0].oppTank = inst.slots[1].player.tank!.currentTank;
             inst.slots[1].oppTank = inst.slots[0].player.tank!.currentTank;
+            if (inst.slots[1].ext) {
+                inst.slots[0].oppTank = RIVAL_ID;
+                const hp = cfg.external?.hp ?? 1;
+                if (hp < 1) inst.handicap = Math.max(0.05, hp);
+            }
             for (let s = 0; s < 2; ++s) inst.slots[s].prevOppHp = inst.slots[1 - s].player.healthFrac();
             inst.prevDist = duelDistance(inst);
             const opp = inst.slots[1];
-            const p = opp.controller === Controller.Scripted ? (cfg.handicap_by_tank?.[String(inst.slots[0].oppTank)] ?? 0) : 0;
-            if (p > 0 && Math.random() < p) inst.handicap = randRange(cfg.handicap_hp ?? [0.2, 0.6]);
+            const p = opp.controller === Controller.Scripted && !opp.ext ? (cfg.handicap_by_tank?.[String(inst.slots[0].oppTank)] ?? 0) : 0;
+            if (p > 0 && Math.random() < p && !opp.ext) inst.handicap = randRange(cfg.handicap_hp ?? [0.2, 0.6]);
         }
         return inst;
     }
@@ -588,7 +597,7 @@ export class HeadlessEnv {
         if (controller === Controller.Policy) {
             const level = randInt(isLearner ? cfg.start_level : cfg.opponent_start_level);
             player.spawn({ level, path: cfg.agent_path, build: this.agentBuild, priority: this.agentPriority, x, y, name: "agent" });
-        } else if (cfg.external && External.create) {
+        } else if (cfg.external && External.create && Math.random() < (cfg.external.frac ?? 1)) {
             const X = cfg.external;
             player.spawn({ level: randInt(cfg.opponent_start_level), path: upgradePathTo(X.tank), build: parseBuild(X.build),
                            priority: defaultPriorityFor(X.tank), x, y, name: X.name ?? "external" });

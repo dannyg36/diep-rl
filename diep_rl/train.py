@@ -82,6 +82,11 @@ def parse_args():
     p.add_argument("--p-latest", type=float, default=0.4, help="chance a policy opponent is the current weights")
     p.add_argument("--save-every", type=int, default=50)
     p.add_argument("--active-opponents", type=int, default=4, help="past versions in use per rollout (speed)")
+    p.add_argument("--rival", default=None, metavar="MODEL",
+                   help="duel: also train against the rival's bot (a model name from rikhil/models, e.g. tempo)")
+    p.add_argument("--rival-frac", type=float, default=0.3, help="share of bot games played against the rival's bot")
+    p.add_argument("--rival-hp", type=float, default=0.1,
+                   help="rival's starting HP fraction; +0.1 each time the agent wins >50%% of its last 60 games vs it")
     p.add_argument("--curriculum", type=int, default=1, help="raise bot skill as win rate vs bots rises")
     p.add_argument("--curr-up", type=float, default=0.55, help="raise difficulty above this win rate")
     p.add_argument("--curr-down", type=float, default=0.15, help="lower difficulty below this win rate")
@@ -145,7 +150,10 @@ def main():
         k, v = kv.split("=", 1)
         cfg[k] = json.loads(v)
 
-    from .configs import HOLDOUT_TANKS
+    from .configs import HOLDOUT_TANKS, RIVAL_ID
+    if args.rival:
+        from .evaluate import rival_patch
+        cfg["external"] = dict(rival_patch(args.rival)[0]["external"], frac=args.rival_frac, hp=args.rival_hp)
     leaked = sorted(set(cfg.get("opponent_tanks", [])) & set(HOLDOUT_TANKS))
     if leaked:
         raise SystemExit(f"opponent_tanks includes held-out validation classes {leaked}; remove them")
@@ -260,7 +268,7 @@ def main():
                     stats["ram_taken"].append(info[i, 9])
                     if info.shape[1] >= 13:
                         stats["bullet_dealt"].append(info[i, 11]); stats["bullet_taken"].append(info[i, 12])
-                practice = duel and info.shape[1] >= 14 and info[i, 13] > 0
+                practice = duel and info.shape[1] >= 14 and info[i, 13] > 0 and int(info[i, 4]) != RIVAL_ID
                 if practice:   # finishing-practice game: not a real result, keep it out of every win rate and curriculum
                     hc_by_tank[int(info[i, 4])].append(outcome > 0)
                     stats["win_practice"].append(outcome > 0)
@@ -390,6 +398,13 @@ def main():
             opp_w = {str(t): round(0.2 + (1.0 - float(np.mean(by_tank[t]))) if len(by_tank.get(t, ())) >= 10 else 1.2, 3)
                      for t in tank_skill}
             env.set_config({"opponent_weights": opp_w})
+        if duel and args.rival and (update + 1) % 10 == 0:
+            rw = list(by_tank.get(RIVAL_ID, ()))[-60:]
+            if len(rw) >= 60 and np.mean(rw) > 0.5 and cfg["external"]["hp"] < 1.0:
+                cfg["external"]["hp"] = round(min(1.0, cfg["external"]["hp"] + 0.1), 2)
+                env.set_config({"external": cfg["external"]})
+                by_tank[RIVAL_ID].clear()
+                print(f"rival: starting HP now {cfg['external']['hp']:.0%}", flush=True)
         if duel and args.curriculum and (update + 1) % 10 == 0:
             changes = step_curriculum(tank_skill, tank_window, by_tank, args.curr_up, args.curr_down)
             if changes:
@@ -425,6 +440,8 @@ def main():
         line.update({k: round(v, 3) for k, v in behaviour.items() if v is not None})
         line["bot_skill"] = round(float(np.mean(list(tank_skill.values()))), 3) if tank_skill else round(skill[1], 2)
         line["time"] = round(time.time(), 1)
+        if duel and args.rival:
+            line["rival_hp"] = cfg["external"]["hp"]
         for k, q in stats.items():
             if len(q):
                 line[k] = round(float(np.mean(q)), 3)

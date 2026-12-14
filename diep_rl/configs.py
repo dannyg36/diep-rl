@@ -15,12 +15,15 @@ HOLDOUT_TANKS = [PENTA_SHOT]
 # Opponent groups for stats (match the bots' archetypes in sim/src/Headless/Tanks.ts).
 RAM_TANKS = {23, 24, 38, 50, 51}                     # Booster, Fighter, Landmine, Auto Smasher, Spike
 DRONE_TANKS = {12, 17, 26, 33, 48, 52, 32, 34, 35}   # drone classes + trappers
-GROUPS = ["bullet", "ram", "drone", "self"]          # "self" = a past copy of the agent
+GROUPS = ["bullet", "ram", "drone", "self", "rival"]  # "self" = a past copy of the agent; "rival" = the rival's bot
+RIVAL_ID = 100                                       # opponent id the sim reports for games vs the rival's bot
 
 
 def opp_group(tank_id: int, scripted: bool) -> str:
     if not scripted:
         return "self"
+    if tank_id == RIVAL_ID:
+        return "rival"
     return "ram" if tank_id in RAM_TANKS else "drone" if tank_id in DRONE_TANKS else "bullet"
 TRAIN_OPPONENTS = [t for t in OPPONENT_TANKS if t not in HOLDOUT_TANKS]
 

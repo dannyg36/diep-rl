@@ -194,6 +194,7 @@ def main():
         a.vs_self = True  # both tanks are policies: no scripted bot
         vs_name = f"{Path(a.vs).parent.name}-{Path(a.vs).stem.replace('ckpt_', '')} ({vs_ck.get('global_step', 0) / 1e6:.0f}M steps)"
     cfg = copy.deepcopy(ck["env"])
+    cfg.pop("external", None)  # a run trained with --rival: no rival games unless asked for
     cfg.update(num_games=1, keep_final_render=True, dr_scale=0.0, latency_ticks=[1, 2], obs_noise=0.0, obs_drop=0.0,
                class_dropout=0.0, mask_class_ids=HOLDOUT_TANKS, close_start=None, fast_build_frac=a.fast,
                p_scripted=0.0 if a.vs_self else 1.0, bot_skill=[a.skill, a.skill])

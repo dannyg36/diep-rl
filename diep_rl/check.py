@@ -63,7 +63,7 @@ def main():
         newest_src = max(p.stat().st_mtime for p in src.glob("*.ts"))
         fresh = lib.stat().st_mtime >= newest_src - 1
         built = lib.read_text(errors="ignore")
-        has_desc = "tankDescriptor" in built and "close_start" in built and "3/10/10/0/0/0/0/10" in built and "0/0/0/5/7/7/7/7" in built and "fast_build_frac" in built
+        has_desc = "tankDescriptor" in built and "close_start" in built and "3/10/10/0/0/0/0/10" in built and "0/0/0/5/7/7/7/7" in built and "fast_build_frac" in built and "RIVAL_ID" in built
         say(OK if fresh and has_desc else BAD,
             "sim build is up to date" if fresh and has_desc else "sim build is older than its source (or missing descriptors)",
             "cd sim && npx tsup   (then restart training: running workers keep the old build)")

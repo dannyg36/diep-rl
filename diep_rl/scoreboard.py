@@ -31,6 +31,7 @@ RAM_AND_THRUSTER = set(DUEL.get("ram_tank_ids") or [23, 24, 38, 50, 51])
 def play(model, ck, dev, tanks: list[int], fast: float, per_class: int, workers: int, games: int, seed: int):
     """Play until every class in `tanks` has at least per_class finished games. Returns {tank: [outcomes]}."""
     cfg = copy.deepcopy(ck.get("env", DUEL))
+    cfg.pop("external", None)  # a run trained with --rival: no rival games unless asked for
     cfg.pop("bot_skill_by_tank", None)
     cfg.update(mode="duel", slots_per_game=2, learner_slots=1, num_games=games, p_scripted=1.0, bot_skill=[1.0, 1.0],
                dr_scale=0.0, latency_ticks=[2, 2], obs_noise=0, obs_drop=0, class_dropout=0.0,

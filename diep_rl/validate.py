@@ -26,6 +26,7 @@ from .vecenv import DiepVecEnv
 def score(ckpt: Path, episodes: int, workers: int, games: int, dev, seed: int, skill: float = 1.0) -> dict:
     model, ck = load(ckpt, dev)
     cfg = copy.deepcopy(ck["env"])
+    cfg.pop("external", None)  # a run trained with --rival: no rival games unless asked for
     trained_on = set(cfg.get("opponent_tanks", []))
     leaked = sorted(trained_on & set(HOLDOUT_TANKS))
     # match conditions: 1v1 at 45, scripted held-out opponent, no randomization

@@ -22,7 +22,7 @@ TANK_NAMES = {0: "Tank", 2: "Triplet", 5: "Octo Tank", 10: "Destroyer", 12: "Ove
               24: "Fighter", 25: "Hybrid", 26: "Manager", 28: "Predator", 29: "Sprayer", 32: "Gunner Trapper",
               33: "Overtrapper", 34: "Mega Trapper", 35: "Tri-Trapper", 38: "Landmine", 39: "Auto Gunner",
               40: "Auto 5", 42: "Spread Shot", 43: "Streamliner", 48: "Battleship", 49: "Annihilator",
-              50: "Auto Smasher", 51: "Spike", 52: "Factory", 54: "Skimmer", 55: "Rocketeer"}
+              50: "Auto Smasher", 51: "Spike", 52: "Factory", 54: "Skimmer", 55: "Rocketeer", 100: "Rival"}
 
 
 def rival_patch(model: str) -> tuple[dict, str]:
@@ -73,6 +73,7 @@ def main():
 
     me, ck = load(a.ckpt, dev)
     cfg = copy.deepcopy(ck.get("env", DUEL))
+    cfg.pop("external", None)  # a run trained with --rival: no rival games unless asked for
     cfg.update(mode="duel", slots_per_game=2, learner_slots=1, num_games=a.games,
                p_scripted=0.0 if a.vs else 1.0, bot_skill=[a.skill, a.skill])
     if not a.randomize:
