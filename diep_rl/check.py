@@ -123,6 +123,8 @@ def main():
                 ("Penta Shot is a training opponent", 14 in env.get("opponent_tanks", []) and 14 not in (env.get("mask_class_ids") or [])),
                 ("class dropout on", (env.get("class_dropout") or 0) > 0),
                 ("focus on losing matchups", args.get("focus", 0) == 1),
+                ("Penta Shot pinned to a big share of bot games (--class-share 14=...)",
+                 any(kv.startswith("14=") and float(kv.split("=")[1]) >= 0.2 for kv in args.get("class_share") or [])),
                 ("learning rate anneals (--lr-final)", args.get("lr_final") is not None),
                 ("weight averaging on (--ema)", (args.get("ema") or 0) > 0),
                 ("finishing practice on", (args.get("finish_practice") or 0) > 0),

@@ -76,6 +76,9 @@ def parse_args():
     p.add_argument("--init", default=None, help="checkpoint to start from (e.g. duel -> ffa)")
     p.add_argument("--keep-skill", type=int, default=1, help="with --init: start bot difficulty where that run left off (0 = reset to the preset)")
     p.add_argument("--focus", type=int, default=1, help="duel: sample bot classes it loses to more often (0 = uniform)")
+    p.add_argument("--class-share", nargs="*", default=[], metavar="TANK=SHARE",
+                   help="duel: pin a class to a fixed share of bot games, e.g. 14=0.33 (Penta in a third of them); "
+                        "the other classes split the rest as --focus decides")
     p.add_argument("--teach", type=float, default=1.0,
                    help="duel: weight of the scripted teacher (aim at it, fire, back off inside 600) on states vs smasher "
                         "classes that are in finishing practice (0 = off). Switches off with the practice.")
@@ -235,6 +238,24 @@ def main():
     hc_by_tank = defaultdict(lambda: deque(maxlen=100))      # wins in those practice games (logged, never used to judge)
     if duel and args.curriculum:
         env.set_config({"bot_skill_by_tank": {str(t): s for t, s in tank_skill.items()}})
+    pinned = {int(k): float(v) for k, v in (kv.split("=", 1) for kv in args.class_share)}
+
+    def pin_shares(w: dict) -> dict:
+        """Rescale so each pinned class gets its fixed share of bot games; the rest keep their relative weights."""
+        free = {k: v for k, v in w.items() if int(k) not in pinned}
+        rest = max(1e-6, 1.0 - sum(pinned.values()))
+        tot = sum(free.values()) or 1.0
+        out = {k: round(v / tot * rest, 5) for k, v in free.items()}
+        out.update({str(t): s for t, s in pinned.items() if t in tank_skill})
+        return out
+
+    opp_w = {}
+    if duel and pinned:
+        bad = [t for t in pinned if t not in tank_skill]
+        if bad or sum(pinned.values()) >= 1:
+            raise SystemExit(f"--class-share: {bad} not training opponents, or shares add up to 1 or more")
+        opp_w = pin_shares({str(t): 1.2 if args.focus else 1.0 for t in tank_skill})
+        env.set_config({"opponent_weights": opp_w})
 
     num_updates = int(args.total_steps // (T * NL))
     global_step = 0
@@ -421,6 +442,8 @@ def main():
             # more games against classes it loses to: weight = 0.2 + (1 - recent win rate); unknown classes = 1.2
             opp_w = {str(t): round(0.2 + (1.0 - float(np.mean(by_tank[t]))) if len(by_tank.get(t, ())) >= 10 else 1.2, 3)
                      for t in tank_skill}
+            if pinned:
+                opp_w = pin_shares(opp_w)
             env.set_config({"opponent_weights": opp_w})
         if duel and args.rival and (update + 1) % 10 == 0:
             rw = list(by_tank.get(RIVAL_ID, ()))[-60:]
