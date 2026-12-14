@@ -123,6 +123,8 @@ def main():
                 ("Penta Shot hidden and held out", 14 in (env.get("mask_class_ids") or []) and 14 not in env.get("opponent_tanks", [])),
                 ("class dropout on", (env.get("class_dropout") or 0) > 0),
                 ("focus on losing matchups", args.get("focus", 0) == 1),
+                ("learning rate anneals (--lr-final)", args.get("lr_final") is not None),
+                ("weight averaging on (--ema)", (args.get("ema") or 0) > 0),
                 ("finishing practice on", (args.get("finish_practice") or 0) > 0),
             ]
             for name, good in checks:

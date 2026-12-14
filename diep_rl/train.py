@@ -60,6 +60,11 @@ def parse_args():
     p.add_argument("--epochs", type=int, default=4)
     p.add_argument("--minibatches", type=int, default=8)
     p.add_argument("--lr", type=float, default=3e-4)
+    p.add_argument("--lr-final", type=float, default=None,
+                   help="anneal the learning rate linearly from --lr to this by the last update (default: keep --lr)")
+    p.add_argument("--ema", type=float, default=0.0,
+                   help="also keep a running average of the weights with this decay per update (e.g. 0.99) and save it "
+                        "as ema_latest.pt / ema_<update>.pt next to the normal checkpoints (0 = off)")
     p.add_argument("--gamma", type=float, default=0.995)
     p.add_argument("--gae", type=float, default=0.95)
     p.add_argument("--clip", type=float, default=0.2)
@@ -182,6 +187,10 @@ def main():
                     if '"bot_skill_by_tank"' in line:
                         init_skill = json.loads(line)["bot_skill_by_tank"]
     opt = torch.optim.Adam(policy.parameters(), lr=args.lr, eps=1e-5)
+    ema = copy.deepcopy(policy).eval() if args.ema > 0 else None
+    if ema is not None:
+        for q in ema.parameters():
+            q.requires_grad_(False)
     pool = OpponentPool(policy, args.pool_size, args.p_latest)
 
     N = env.num_slots
@@ -232,6 +241,10 @@ def main():
     t_start = time.time()
     for update in range(start_update, num_updates):
         t0 = time.time()
+        if args.lr_final is not None:
+            frac = (update - start_update) / max(1, num_updates - 1 - start_update)
+            for g in opt.param_groups:
+                g["lr"] = args.lr + (args.lr_final - args.lr) * frac
         env_time = 0.0
         pool.choose_active(args.active_opponents)
         # snapshot opponents not in this rollout's active set switch to one that is
@@ -383,6 +396,13 @@ def main():
                 with torch.no_grad():
                     approx_kl = ((ratio - 1) - (logp - b_logp[i])).mean().item()
 
+        if ema is not None:
+            with torch.no_grad():
+                for e_, p_ in zip(ema.state_dict().values(), policy.state_dict().values()):
+                    if e_.dtype.is_floating_point:
+                        e_.mul_(args.ema).add_(p_, alpha=1 - args.ema)
+                    else:
+                        e_.copy_(p_)
         pool.refresh_latest(policy)
         if (update + 1) % args.snapshot_every == 0:
             pool.add(policy)
@@ -392,6 +412,10 @@ def main():
                   "global_step": global_step, "obs_version": OBS_VERSION, "pool_fix": True, "bot_skill_by_tank": {str(t): s for t, s in tank_skill.items()}}
             torch.save(ck, run / "latest.pt")
             torch.save(ck, run / f"ckpt_{update + 1:06d}.pt")
+            if ema is not None:  # same checkpoint format with the averaged weights: every tool can load it as is
+                ck_e = dict(ck, model=ema.state_dict(), ema_decay=args.ema)
+                torch.save(ck_e, run / "ema_latest.pt")
+                torch.save(ck_e, run / f"ema_{update + 1:06d}.pt")
 
         if duel and args.focus and (update + 1) % 10 == 0:
             # more games against classes it loses to: weight = 0.2 + (1 - recent win rate); unknown classes = 1.2
@@ -436,6 +460,7 @@ def main():
                 "teach_share": round(float(b_teach.float().mean().item()) if args.teach > 0 else 0.0, 4),
                 "teach_nll": round(float(np.mean(teach_losses)), 3) if teach_losses else None, "loss_v": round(vl.item(), 4), "entropy": round(ent.mean().item(), 3),
                 "clipfrac": round(float(np.mean(clipfracs)), 3), "kl": round(approx_kl, 4), "pool": len(pool.models) - 1,
+                "lr": float(f"{opt.param_groups[0]['lr']:.3g}"),
                 "elapsed_min": round((time.time() - t_start) / 60, 1)}
         line.update({k: round(v, 3) for k, v in behaviour.items() if v is not None})
         line["bot_skill"] = round(float(np.mean(list(tank_skill.values()))), 3) if tank_skill else round(skill[1], 2)
