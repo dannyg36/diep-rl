@@ -137,8 +137,9 @@ th { color: var(--text-secondary); font-weight: 500; }
     <div class="card" id="c-draw"></div>
   </div>
 
-  <h2>Validation: Penta Shot</h2>
-  <p class="sub">Each saved checkpoint vs Penta Shot bots (held out in older runs, a normal training class now). Same 200 games every time, no randomization. Run <code>python -m diep_rl.validate runs/&lt;run&gt; --watch</code> to fill this in.</p>
+  <h2>Penta Shot</h2>
+  <p class="sub">Left: its training games vs Penta Shot (win rate over the last games, the bots' skill, and Penta's share of all bot games). Below: each saved checkpoint vs Penta Shot bots, the same 200 games every time, no randomization; run <code>python -m diep_rl.validate runs/&lt;run&gt; --watch</code> to fill those in.</p>
+  <div class="card" id="c-penta-train" style="margin-bottom:12px"></div>
   <div class="grid2">
     <div class="card" id="c-val"></div>
     <div class="card" id="c-val-easy"></div>
@@ -198,7 +199,7 @@ const TANKS = {0:"Tank",2:"Triplet",5:"Octo Tank",10:"Destroyer",12:"Overlord",1
   28:"Predator",29:"Sprayer",32:"Gunner Trapper",33:"Overtrapper",34:"Mega Trapper",35:"Tri-Trapper",38:"Landmine",
   39:"Auto Gunner",40:"Auto 5",42:"Spread Shot",43:"Streamliner",48:"Battleship",49:"Annihilator",50:"Auto Smasher",
   51:"Spike",52:"Factory",54:"Skimmer",55:"Rocketeer"};
-const FOCUS_TANK = 14; // Rikhil's class
+const FOCUS_TANK = 14; // Penta Shot: pinned to a big share of training games
 // opponent groups (match the bots' archetypes in sim/src/Headless/Tanks.ts)
 const GROUP_RAM = new Set([23, 24, 38, 50, 51]);                          // Booster, Fighter, Landmine, Auto Smasher, Spike
 const GROUP_DRONE = new Set([12, 17, 26, 33, 48, 52, 32, 34, 35]);         // drone classes + trappers
@@ -373,6 +374,24 @@ function render() {
   if (vl && vl.val_loss != null) vtxt = `loss ${fmt.pct(vl.val_loss)} · draw ${fmt.pct(vl.val_draw ?? Math.max(0, 1 - vl.val_win - vl.val_loss))}` + (vtxt ? ` · ${vtxt}` : "");
   tiles.append(tile("Validation: win rate vs Penta Shot", vl ? fmt.pct(vl.val_win) : "–", vtxt, vdir));
   tileFor("Average episode reward", "return", v => fmt.num(v, 2));
+  // Penta Shot in training: per-class win rate, its bot skill, and its share of bot games (from the focus weights)
+  const pentaRows = rows.filter(r => r.win_vs_bot_by_tank || r.opp_weight_by_tank).map(r => {
+    const w = r.opp_weight_by_tank, tot = w ? Object.values(w).reduce((a, b) => a + b, 0) : 0;
+    return {steps: r.steps,
+            p_win: r.win_vs_bot_by_tank?.["14"] ?? null,
+            p_skill: r.bot_skill_by_tank?.["14"] ?? null,
+            p_share: w && w["14"] != null && tot > 0 ? w["14"] / tot : null};
+  });
+  const pl = [...pentaRows].reverse().find(r => r.p_win != null);
+  const ps = [...pentaRows].reverse().find(r => r.p_share != null);
+  tiles.append(tile("Win rate vs Penta Shot (training)", pl ? fmt.pct(pl.p_win) : "–",
+    pl ? `bot skill ${fmt.pct(pl.p_skill)}` + (ps ? ` · ${fmt.pct(ps.p_share)} of bot games` : "")
+       : "not in this run's training games yet", ""));
+  lineChart($("c-penta-train"), "Penta Shot in training", "Win rate in its training games vs Penta Shot; bot skill = how hard those Penta bots are; share = Penta's fraction of bot games.", pentaRows,
+    [{key: "p_win", label: "win rate", color: "--series-1", fmt: fmt.pct},
+     {key: "p_skill", label: "bot skill", color: "--series-2", fmt: fmt.pct},
+     {key: "p_share", label: "share of bot games", short: "share", color: "--series-3", fmt: fmt.pct}],
+    {min: 0, max: 1, tick: pctTick, height: 130});
 
   const w = $("c-win");
   const hasGroups = rows.some(r => r["win@ram"] != null);
@@ -431,7 +450,7 @@ function render() {
     for (const it of items) {
       const row = el("div", {class: "row" + (it.id === FOCUS_TANK ? " focus" : ""), tabindex: 0});
       const name = el("div", {class: "name"}, it.name);
-      if (it.id === FOCUS_TANK) name.append(el("span", {class: "tag"}, " (Rikhil)"));
+      if (it.id === FOCUS_TANK) name.append(el("span", {class: "tag"}, " (focus)"));
       const track = el("div", {class: "track"}); const fill = el("div", {class: "fill"}); fill.style.width = (it.v * 100) + "%"; track.append(fill);
       row.append(name, track, el("div", {class: "val"}, fmt.pct(it.v)));
       const showTip = (x, y) => { tip.replaceChildren(el("div", {class: "t-head"}, it.name), (() => { const r = el("div", {class: "t-row"}); r.append(el("b", {}, fmt.pct(it.v)), el("span", {}, "win rate")); return r; })(),
