@@ -3,6 +3,74 @@
 PPO self-play agent for a diep.io-style game, trained on a headless copy of
 [diepcustom](https://github.com/abcxff/diepcustom) (vendored in `sim/`, AGPL-3.0).
 
+## Final model
+
+`models/final_latest.pt`: a Booster with build **0/2/3/0/7/7/7/7** (regen / max HP / body damage / bullet speed /
+penetration / bullet damage / reload / movement), so a gun Booster that keeps its distance rather than a rammer.
+
+**Overall: 81.1% wins, 14.2% losses, 4.7% timeout draws** against all 32 scripted bot classes at full strength.
+
+| | Win | Loss |
+|---|---|---|
+| All 32 classes | 81.1% | 14.2% |
+| Slow builds (all 32 classes) | 71.3% | 21.0% |
+| Fast builds (the 27 gun and drone classes) | 90.3% | 7.6% |
+| Penta Shot, slow build | 41% | 23% |
+| Penta Shot, fast build | 62% | 16% |
+
+How it's measured (`python -m diep_rl.scoreboard models/final_latest.pt --per-class 100`): 1v1 at level 45, bots at
+full strength, no randomization, the policy's most likely action, 100 games per class per build. Each class counts
+equally; a gun or drone class's score is the average of its two builds. Bots use their class's standard build
+("slow") or the 0/0/0/5/7/7/7/7 fast build. Accurate to about ±1 point overall, ±5–10 per class.
+
+How it was trained: PPO with self-play (40% of games vs past copies, 60% vs scripted bots of all classes), a
+per-class difficulty curriculum, and extra games against the classes it loses to. The last two runs (`polish1`, then
+`final`, 300M steps in all) lowered the learning rate over the run (1e-4 to 1e-5) so the policy settles; `final`
+also put Penta Shot in 40% of bot games (`--class-share 14=0.4`), taking it from 14% to 41% wins (slow build) while
+the average over all classes went from 77.6% to 81.1%.
+
+Weakest matchups: Auto Gunner and Factory (slow builds), then Penta Shot and Battleship.
+
+<details><summary>Win / loss against every class</summary>
+
+| Class | Slow build (win / loss) | Fast build (win / loss) |
+|---|---|---|
+| Auto Gunner | 23% / 58% | 73% / 24% |
+| Factory | 34% / 65% | 62% / 38% |
+| Penta Shot | 41% / 23% | 62% / 16% |
+| Battleship | 35% / 46% | 87% / 7% |
+| Overtrapper | 46% / 12% | 81% / 14% |
+| Spread Shot | 53% / 22% | 83% / 14% |
+| Triplet | 47% / 21% | 98% / 1% |
+| Sprayer | 51% / 15% | 97% / 2% |
+| Skimmer | 62% / 35% | 87% / 13% |
+| Triple Twin | 58% / 42% | 94% / 6% |
+| Destroyer | 69% / 31% | 83% / 17% |
+| Hybrid | 71% / 28% | 83% / 16% |
+| Manager | 66% / 17% | 93% / 1% |
+| Predator | 67% / 32% | 98% / 2% |
+| Gunner Trapper | 67% / 32% | 98% / 2% |
+| Landmine | 83% / 17% | — |
+| Streamliner | 69% / 29% | 98% / 1% |
+| Gunner | 71% / 27% | 97% / 2% |
+| Auto 5 | 75% / 24% | 95% / 4% |
+| Overlord | 80% / 13% | 90% / 8% |
+| Stalker | 76% / 24% | 98% / 0% |
+| Annihilator | 87% / 12% | 92% / 8% |
+| Rocketeer | 90% / 10% | 91% / 9% |
+| Spike | 91% / 9% | — |
+| Ranger | 88% / 11% | 100% / 0% |
+| Auto Smasher | 94% / 6% | — |
+| Mega Trapper | 95% / 4% | 100% / 0% |
+| Tri-Trapper | 95% / 4% | 100% / 0% |
+| Octo Tank | 99% / 1% | 99% / 1% |
+| Necromancer | 100% / 0% | 98% / 0% |
+| Fighter | 99% / 1% | — |
+| Booster | 100% / 0% | — |
+
+Rammers and smashers have one build, so no fast column.
+</details>
+
 ## Setup
 
 ```bash
