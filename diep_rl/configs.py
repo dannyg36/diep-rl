@@ -105,4 +105,19 @@ FFA = dict(
     reward=dict(score=0.5, damage_taken=0.3, kill=0.5, death=-1),
 )
 
-PRESETS = {"duel": DUEL, "ffa": FFA}
+# Dual Barrel duel (sim/tools/add_shotgun_tanks.py adds the tank): Basic -> Machine Gun -> Shotgun -> Dual Barrel.
+# Two triggers, so 4 fire choices (off / left cannon / right cannon / both). Train from scratch: a Booster checkpoint
+# has a 2-way fire head and can't be loaded with --init.
+SHOTGUN, DUAL_BARREL = 56, 57
+DUAL = dict(
+    DUEL,
+    agent_path=[7, SHOTGUN, DUAL_BARREL],
+    # 12-bullet volleys hit hardest up close: max reload / damage / penetration, max movement to close in
+    agent_build="0/2/0/3/7/7/7/7",
+    agent_priority=["reload", "damage", "pen", "move", "bspeed", "maxhp"],
+    n_fire=4,
+    # shotgun range: pull in to 600, not the Booster's 900; aim_boost paid the Booster for thrusting, so it is off
+    reward=dict(DUEL["reward"], range_far=600, aim_boost=0.0),
+)
+
+PRESETS = {"duel": DUEL, "ffa": FFA, "dual": DUAL}

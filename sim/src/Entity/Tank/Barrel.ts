@@ -226,7 +226,10 @@ export default class Barrel extends ObjectEntity {
         this.relationsData.values.team = this.tank.relationsData.values.team;
 
         if (!this.tank.rootParent.deletionAnimation){
-            this.attemptingShot = this.tank.inputs.attemptingShot();
+            const trigger = this.definition.trigger;   // diep-rl: per-barrel mouse button
+            this.attemptingShot = trigger === "none" ? false
+                                : trigger === "right" ? this.tank.inputs.attemptingRepel()
+                                : this.tank.inputs.attemptingShot();
             this.shootCycle.tick();
         }
 

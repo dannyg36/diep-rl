@@ -88,6 +88,9 @@ export interface BarrelDefinition {
     trapezoidDirection: number;
     /** Barrel addon. As of now only the trapper addon exists. */
     addon: barrelAddonId | null;
+    /** diep-rl: which mouse button fires this barrel (default left). Dual Barrel's right cannon uses "right";
+     *  "none" never fires (a barrel that is only drawn, like Shotgun's wide front barrel). */
+    trigger?: "left" | "right" | "none";
     /** The maximum numbers of drones the barrel can spawn - only present if `bullet.type` === 'drone'. */
     droneCount?: number;
     /** Whether or not the drones are controllable - only present if `bullet.type` === 'drone'. */
@@ -122,6 +125,9 @@ export interface TankDefinition {
     levelRequirement: number;
     /** The tanks this tank can upgrade to. */
     upgrades: (Tank | DevTank)[];
+    /** diep-rl: tanks that can upgrade to this one on the headless server only. Kept out of `upgrades` so the
+     *  archived browser client never shows an upgrade button for a tank id it doesn't know (Shotgun, Dual Barrel). */
+    upgradesFrom?: number[];
     /** Boolean flags about the tank. */
     flags: {
         /** If the tank can go invisible. */

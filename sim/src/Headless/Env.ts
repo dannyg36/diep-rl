@@ -63,6 +63,8 @@ export interface EnvConfig {
     frame_skip: number;
     max_game_ticks: number;
     n_aim: number;
+    /** Fire choices for the policy: 2 = off / on (left click), 4 = off / left / right / both (Dual Barrel). */
+    n_fire?: number;
     p_scripted: number;
     agent_path: number[];
     agent_build: string;
@@ -82,6 +84,8 @@ export interface EnvConfig {
     external?: { module: string; weights: any; tank: number; build: string; name?: string; frac?: number; hp?: number };
     /** Share of gun/sniper/trap/drone bots that get the fast glass-cannon build instead of their usual one. */
     fast_build_frac?: number;
+    /** Per-class override of fast_build_frac (class id -> share), e.g. to play weak slow-build matchups more often. */
+    fast_build_by_tank?: Record<string, number>;
     /** Scripted-bot skill, sampled per bot from this range (see BotBrain.random). */
     bot_skill: [number, number];
     /** Per-class override of the top of the skill range (curriculum per opponent class); range is [hi - 0.3, hi]. */
@@ -156,7 +160,8 @@ interface QueuedAction {
     mx: number; my: number;
     /** Aim as an angle (policy) or a world point (bots, so drones go where they point). */
     angle: number; aimX: number; aimY: number; world: boolean;
-    fire: boolean;
+    /** Bots: true = left click. Policy: bit mask, 1 = left click, 2 = right click (see Player.applyInputs). */
+    fire: boolean | number;
 }
 
 interface Slot {
@@ -335,10 +340,10 @@ export class HeadlessEnv {
                 if (slot.controller === Controller.Policy) {
                     const base = (gi * S + s) * 3;
                     const mv = clampInt(actions[base], 0, 8), aim = clampInt(actions[base + 1], 0, cfg.n_aim - 1);
-                    const fire = actions[base + 2] > 0;
+                    const fire = clampInt(actions[base + 2], 0, (cfg.n_fire ?? 2) - 1);
                     const angle = (aim / cfg.n_aim) * Math.PI * 2;
                     slot.queue.push({ at, mx: MOVE_DIRS[mv][0], my: MOVE_DIRS[mv][1], angle, aimX: 0, aimY: 0, world: false, fire });
-                    slot.lastMove = mv; slot.lastAimCos = Math.cos(angle); slot.lastAimSin = Math.sin(angle); slot.lastFire = fire ? 1 : 0;
+                    slot.lastMove = mv; slot.lastAimCos = Math.cos(angle); slot.lastAimSin = Math.sin(angle); slot.lastFire = fire > 0 ? 1 : 0;
                 } else if (slot.brain) {
                     const d = slot.brain.decide(game, world, slot.player, cfg.frame_skip);
                     slot.queue.push({ at, mx: d.mx, my: d.my, angle: 0, aimX: d.aimX, aimY: d.aimY, world: true, fire: d.fire });
@@ -614,7 +619,7 @@ export class HeadlessEnv {
                 tankId = pool[pool.length - 1];
                 for (let k = 0; k < pool.length; ++k) { if ((u -= ws[k]) <= 0) { tankId = pool[k]; break; } }
             } else tankId = pick(pool);
-            const fast = Math.random() < (cfg.fast_build_frac ?? 0);
+            const fast = Math.random() < (cfg.fast_build_by_tank?.[String(tankId)] ?? cfg.fast_build_frac ?? 0);
             player.spawn({ level, path: upgradePathTo(tankId), build: parseBuild(defaultBuildFor(tankId, fast)),
                            priority: defaultPriorityFor(tankId), x, y, name: "bot" });
             const hi = cfg.bot_skill_by_tank?.[String(tankId)];

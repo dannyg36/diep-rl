@@ -19,6 +19,7 @@ import torch
 
 from .configs import GROUPS, PRESETS, opp_group
 from .model import Policy, OBS_VERSION, upgrade_checkpoint
+from .scripts import STRATEGIES, script_actions, strategy_vector
 from .vecenv import DiepVecEnv
 
 
@@ -82,6 +83,16 @@ def parse_args():
     p.add_argument("--teach", type=float, default=1.0,
                    help="duel: weight of the scripted teacher (aim at it, fire, back off inside 600) on states vs smasher "
                         "classes that are in finishing practice (0 = off). Switches off with the practice.")
+    p.add_argument("--fast-by-tank", nargs="*", default=[], metavar="TANK=SHARE",
+                   help="duel: per-class share of games on the fast bot build (default: the preset's fast_build_frac, "
+                        "0.5), e.g. 39=0.15 to play Auto Gunner mostly on its slow build")
+    p.add_argument("--script-teach", nargs="*", default=[], metavar="TANK=STRATEGY",
+                   help="duel: imitate a scripted strategy (diep_rl/scripts.py STRATEGIES) on states vs these classes, "
+                        "e.g. 52=charge. Use only where `python -m diep_rl.scripts` shows the script beating the agent.")
+    p.add_argument("--script-teach-w", type=float, default=0.5, help="starting weight of the --script-teach loss")
+    p.add_argument("--script-teach-until", type=float, default=0.5,
+                   help="fraction of the run over which the --script-teach weight falls linearly to 0, so PPO can "
+                        "end up better than the script")
     p.add_argument("--finish-practice", type=float, default=0.5,
                    help="duel: for bot classes stuck at the lowest skill with <30%% real wins, this share of their games "
                         "start the bot at 20-60%% HP (0 = off). Switches off per class once it wins 40%% of real games.")
@@ -162,6 +173,12 @@ def main():
     if args.rival:
         from .evaluate import rival_patch
         cfg["external"] = dict(rival_patch(args.rival)[0]["external"], frac=args.rival_frac, hp=args.rival_hp)
+    if args.fast_by_tank:
+        cfg["fast_build_by_tank"] = {k: float(v) for k, v in (kv.split("=", 1) for kv in args.fast_by_tank)}
+    script_teach = {int(k): v for k, v in (kv.split("=", 1) for kv in args.script_teach)}
+    bad = [v for v in script_teach.values() if v not in STRATEGIES]
+    if bad:
+        raise SystemExit(f"--script-teach: unknown strategies {bad}; choose from {list(STRATEGIES)}")
     leaked = sorted(set(cfg.get("opponent_tanks", [])) & set(HOLDOUT_TANKS))
     if leaked:
         raise SystemExit(f"opponent_tanks includes held-out validation classes {leaked}; remove them")
@@ -172,7 +189,7 @@ def main():
     (run / "config.json").write_text(json.dumps({"args": vars(args), "env": env.spec["config"]}, indent=2))
     dev = torch.device(args.device)
 
-    policy = Policy(env.spec["layout"], env.n_move, env.n_aim, hidden=args.hidden).to(dev)
+    policy = Policy(env.spec["layout"], env.n_move, env.n_aim, hidden=args.hidden, n_fire=env.n_fire).to(dev)
     start_update = 0
     init_skill = None  # bot difficulty per class carried over from the --init run
     if args.init:
@@ -206,6 +223,9 @@ def main():
     act_buf = torch.zeros(T, NL, 3, dtype=torch.long, device=dev)
     grp_buf = np.full((T, NL), -1, np.int64)  # opponent group of each learner step (index into GROUPS, -1 unknown)
     teach_buf = torch.full((T, NL), -1, dtype=torch.long, device=dev)  # teacher strategy for this step (-1 = none)
+    script_ids = sorted(script_teach)                                   # --script-teach: class -> row of script_P
+    script_P = torch.tensor([strategy_vector(script_teach[t]) for t in script_ids] or [[0.0]], device=dev)
+    script_buf = torch.full((T, NL), -1, dtype=torch.long, device=dev)  # script row for this step (-1 = none)
     logp_buf = torch.zeros(T, NL, device=dev)
     val_buf = torch.zeros(T, NL, device=dev)
     rew_buf = torch.zeros(T, NL, device=dev)
@@ -221,6 +241,7 @@ def main():
     stats = defaultdict(lambda: deque(maxlen=500))
     cur_grp = np.full(NL, -1, np.int64)  # opponent group of the episode each learner slot is in now
     cur_teach = np.full(NL, -1, np.int64)  # ...and the teacher's strategy for that matchup (-1 = not coached)
+    cur_script = np.full(NL, -1, np.int64)  # ...and the --script-teach row for it (-1 = none)
     by_tank = defaultdict(lambda: deque(maxlen=100))
 
     # bot-difficulty curriculum (duel), per opponent class: each class has its own top skill, raised when the
@@ -286,6 +307,7 @@ def main():
             obs_buf[t] = obs_t[L]; act_buf[t] = a; logp_buf[t] = logp; val_buf[t] = v
             grp_buf[t] = cur_grp
             teach_buf[t] = torch.from_numpy(cur_teach).to(dev)
+            script_buf[t] = torch.from_numpy(cur_script).to(dev)
 
             te = time.time()
             obs, rew, info, done, ctrl = env.step(actions)
@@ -333,6 +355,9 @@ def main():
                                         for tid, sc in zip(info[L, 10], ctrl[L + 1])], np.int64)
                     cur_teach = np.array([_STRAT_ID[TEACH_STRATEGY[int(tid)]] if sc and int(tid) in teach_set else -1
                                           for tid, sc in zip(info[L, 10], ctrl[L + 1])], np.int64)
+                    if script_ids:
+                        cur_script = np.array([script_ids.index(int(tid)) if sc and int(tid) in script_teach else -1
+                                               for tid, sc in zip(info[L, 10], ctrl[L + 1])], np.int64)
             global_step += NL
 
         # ---- GAE
@@ -363,7 +388,7 @@ def main():
                     "b_enemy_visible": vis.float().sum().item() / mask.float().sum().item(),
                     "b_aim_error_deg": (err.abs()[vis].mean().item() * 180 / np.pi) if vis.any() else None,
                     "b_enemy_dist": (obs_buf[:, :, S + 3][vis].mean().item() * 1000) if vis.any() else None,
-                    "b_fire_rate": act_buf[:, :, 2][mask].float().mean().item(),
+                    "b_fire_rate": (act_buf[:, :, 2][mask] > 0).float().mean().item(),
                     "b_idle_rate": (act_buf[:, :, 0][mask] == 0).float().mean().item(),
                 }
             behaviour = _beh(torch.ones_like(seen))
@@ -385,8 +410,22 @@ def main():
             Sx = env.spec["layout"]["self"]
             ar = torch.arange(T * NL, device=dev)
             b_tact = teacher_actions(b_obs, b_strat.clamp(min=0), ar // NL + update * T, ar % NL, Sx, env.n_aim)
+            b_tact[:, 2] *= env.n_fire - 1                     # fire = every trigger
             b_teach = b_teach & (b_obs[:, Sx] > 0.5)          # only when the enemy is on screen
         teach_losses = []
+        # --script-teach: weight falls linearly to 0 over the first --script-teach-until of the run
+        run_frac = (update - start_update) / max(1, num_updates - start_update)
+        sw = args.script_teach_w * max(0.0, 1.0 - run_frac / max(1e-6, args.script_teach_until)) if script_ids else 0.0
+        b_srow = script_buf.reshape(-1)
+        b_script = (b_srow >= 0) & (b_obs[:, env.spec["layout"]["self"]] > 0.5) if sw > 0 else None
+        script_losses = []
+        if b_script is not None and b_script.any():
+            ar_ = torch.arange(T * NL, device=dev)
+            b_sact = torch.zeros(T * NL, 3, dtype=torch.long, device=dev)
+            m_ = b_script
+            b_sact[m_] = script_actions(b_obs[m_], script_P[b_srow[m_]], ar_[m_] // NL + update * T, ar_[m_] % NL,
+                                        env.spec["layout"], env.n_aim)
+            b_sact[:, 2] *= env.n_fire - 1                     # fire = every trigger
         for _ in range(args.epochs):
             if approx_kl > args.target_kl:
                 break
@@ -409,6 +448,13 @@ def main():
                         tl = nll.sum() / len(i)                    # averaged over the minibatch: scales with their share
                         loss = loss + args.teach * tl
                         teach_losses.append(nll.mean().item())
+                if b_script is not None and b_script.any():
+                    m = b_script[i]
+                    if m.any():
+                        ds = policy.dists(policy.actor(b_obs[i][m]))
+                        nll = -sum(d.log_prob(b_sact[i][m][:, k]) for k, d in enumerate(ds))
+                        loss = loss + sw * nll.sum() / len(i)
+                        script_losses.append(nll.mean().item())
                 opt.zero_grad()
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(policy.parameters(), args.max_grad)
@@ -429,7 +475,7 @@ def main():
             pool.add(policy)
         if (update + 1) % args.save_every == 0 or update == num_updates - 1:
             ck = {"model": policy.state_dict(), "layout": env.spec["layout"], "n_move": env.n_move,
-                  "n_aim": env.n_aim, "hidden": args.hidden, "env": env.spec["config"], "update": update + 1,
+                  "n_aim": env.n_aim, "n_fire": env.n_fire, "hidden": args.hidden, "env": env.spec["config"], "update": update + 1,
                   "global_step": global_step, "obs_version": OBS_VERSION, "pool_fix": True, "bot_skill_by_tank": {str(t): s for t, s in tank_skill.items()}}
             torch.save(ck, run / "latest.pt")
             torch.save(ck, run / f"ckpt_{update + 1:06d}.pt")
@@ -481,7 +527,9 @@ def main():
         line = {"update": update + 1, "steps": global_step, "sps": int(T * NL / dt), "env_frac": round(env_time / dt, 2),
                 "loss_pi": round(pg.item(), 4),
                 "teach_share": round(float(b_teach.float().mean().item()) if args.teach > 0 else 0.0, 4),
-                "teach_nll": round(float(np.mean(teach_losses)), 3) if teach_losses else None, "loss_v": round(vl.item(), 4), "entropy": round(ent.mean().item(), 3),
+                "teach_nll": round(float(np.mean(teach_losses)), 3) if teach_losses else None,
+                "script_w": round(sw, 4), "script_share": round(float(b_script.float().mean().item()), 4) if b_script is not None else 0.0,
+                "script_nll": round(float(np.mean(script_losses)), 3) if script_losses else None, "loss_v": round(vl.item(), 4), "entropy": round(ent.mean().item(), 3),
                 "clipfrac": round(float(np.mean(clipfracs)), 3), "kl": round(approx_kl, 4), "pool": len(pool.models) - 1,
                 "lr": float(f"{opt.param_groups[0]['lr']:.3g}"),
                 "elapsed_min": round((time.time() - t_start) / 60, 1)}

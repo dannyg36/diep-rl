@@ -60,7 +60,7 @@ class AgentSession {
     private game: GameServer | null = null;
     private pendingJoin: JoinRequest | null = null;
     private lastJoin: JoinRequest | null = null;
-    private action = { move: 0, aim: 0, fire: false };
+    private action = { move: 0, aim: 0, fire: 0 };
     private obs = new Float32Array(OBS_DIM);
     private wasAlive = false;
     private brain: BotBrain | null = null;
@@ -85,7 +85,7 @@ class AgentSession {
     public setAction(move: number, aim: number, fire: number) {
         this.action.move = Math.max(0, Math.min(8, move | 0));
         this.action.aim = ((aim | 0) % N_AIM + N_AIM) % N_AIM;
-        this.action.fire = fire > 0;
+        this.action.fire = Math.max(0, Math.min(3, fire | 0));   // bit mask: 1 left click, 2 right click
     }
 
     private preEntity() {
@@ -125,7 +125,7 @@ class AgentSession {
                 priority: (req as any)._priority ?? (req.priority ?? ["body", "maxhp", "move", "reload", "regen"]).map(statByName),
                 x, y, name: req.name ?? "agent",
             });
-            this.action = { move: 0, aim: 0, fire: false };
+            this.action = { move: 0, aim: 0, fire: 0 };
             if (this.player.tank) game.agentTanks.add(this.player.tank);
             console.log(`[agent] ${req.name ?? "agent"} spawned at (${Math.round(x)}, ${Math.round(y)})`);
         }

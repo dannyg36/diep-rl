@@ -80,7 +80,7 @@ function handle(type: number, payload: Buffer) {
             reply(Buffer.from(JSON.stringify({
                 obs_dim: OBS_DIM, layout: OBS_LAYOUT, info_dim: INFO_DIM, num_tank_ids: NUM_TANK_IDS,
                 num_slots: env.numSlots, slots_per_game: env.cfg.slots_per_game, learner_slots: env.cfg.learner_slots,
-                n_move: 9, n_aim: env.cfg.n_aim, config: env.cfg,
+                n_move: 9, n_aim: env.cfg.n_aim, n_fire: env.cfg.n_fire ?? 2, config: env.cfg,
             }), "utf8"));
             return;
         }

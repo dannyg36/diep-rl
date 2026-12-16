@@ -5,7 +5,7 @@
 */
 
 import { Stat, StatCount, Tank } from "../Const/Enums";
-import { getTankById } from "../Const/TankDefinitions";
+import TankDefinitions, { getTankById } from "../Const/TankDefinitions";
 import type { CameraEntity } from "../Native/Camera";
 
 /** Number of tank ids used for one-hot encodings (ids 0..55 in TankDefinitions.json). */
@@ -138,7 +138,9 @@ export function upgradePathTo(target: number): number[] {
         if (id === target) return true;
         const def = getTankById(id);
         if (!def) return false;
-        for (const next of def.upgrades) {
+        // diep-rl: also follow headless-only upgrade links (Shotgun, Dual Barrel: TankDefinition.upgradesFrom)
+        const hidden = (TankDefinitions as any[]).filter(t => t?.upgradesFrom?.includes(id)).map(t => t.id as number);
+        for (const next of [...def.upgrades, ...hidden]) {
             path.push(next);
             if (dfs(next)) return true;
             path.pop();
@@ -169,6 +171,7 @@ export function tankDescriptor(id: number): Float32Array {
         const GUN = new Set(["bullet", "rocket", "skimmer"]), DRONE = new Set(["drone", "necrodrone", "minion", "swarm"]);
         let fwd = 0, spread = 0, dmg = 0, side = 0, drones = 0, traps = 0;
         for (const b of def.barrels ?? []) {
+            if ((b as any).trigger === "none") continue;   // drawn only, never fires
             let a = Math.abs(((b.angle % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI) - Math.PI); // 0..pi
             const type = b.bullet?.type;
             if (GUN.has(type)) {

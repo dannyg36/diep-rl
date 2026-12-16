@@ -137,7 +137,7 @@ export class HeadlessPlayer {
             const cur = getTankById(tank.currentTank);
             if (!def || !cur) { this.path.shift(); continue; }
             if (def.levelRequirement > camera.cameraData.values.level) break;
-            if (cur.upgrades.includes(next)) tank.setTank(next);
+            if (cur.upgrades.includes(next) || def.upgradesFrom?.includes(tank.currentTank)) tank.setTank(next);
             this.path.shift();
         }
         this.allocator?.spend(camera);
@@ -145,11 +145,13 @@ export class HeadlessPlayer {
 
     /**
      * Writes one tick of inputs. Movement is a direction (normalised by the caller, or zero),
-     * the mouse is a world-space point, fire holds left click.
+     * the mouse is a world-space point. fire: true / 1 holds left click; as a number it is a bit mask,
+     * 1 = left click, 2 = right click (Dual Barrel's two cannons).
      */
-    public applyInputs(moveX: number, moveY: number, mouseX: number, mouseY: number, fire: boolean) {
+    public applyInputs(moveX: number, moveY: number, mouseX: number, mouseY: number, fire: boolean | number) {
         if (!this.isAlive()) return;
-        this.inputs.flags = fire ? InputFlags.leftclick : 0;
+        const f = fire === true ? 1 : fire === false ? 0 : fire;
+        this.inputs.flags = (f & 1 ? InputFlags.leftclick : 0) | (f & 2 ? InputFlags.rightclick : 0);
         this.inputs.mouse.x = mouseX;
         this.inputs.mouse.y = mouseY;
         this.inputs.movement.x = moveX;

@@ -43,7 +43,8 @@ def rival_patch(model: str) -> tuple[dict, str]:
 
 def load(path, dev):
     ck = upgrade_checkpoint(torch.load(path, map_location=dev))
-    m = Policy(ck["layout"], ck["n_move"], ck["n_aim"], hidden=ck["hidden"], legacy_pool=not ck.get("pool_fix")).to(dev)
+    m = Policy(ck["layout"], ck["n_move"], ck["n_aim"], hidden=ck["hidden"], legacy_pool=not ck.get("pool_fix"),
+               n_fire=ck.get("n_fire", 2)).to(dev)
     m.load_state_dict(ck["model"])
     return m.eval(), ck
 

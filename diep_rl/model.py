@@ -64,7 +64,7 @@ class Policy(nn.Module):
     """Separate actor and critic bodies so value-loss gradients can't distort the policy features."""
 
     def __init__(self, layout: dict, n_move: int, n_aim: int, hidden: int = 256, ent_hidden: int = 128,
-                 legacy_pool: bool = False):
+                 legacy_pool: bool = False, n_fire: int = 2):
         super().__init__()
         self.layout = layout
         self.actor = Body(layout, hidden, ent_hidden)
@@ -72,7 +72,7 @@ class Policy(nn.Module):
         d = self.actor.out_dim
         self.move = nn.Linear(d, n_move)
         self.aim = nn.Linear(d, n_aim)
-        self.fire = nn.Linear(d, 2)
+        self.fire = nn.Linear(d, n_fire)   # 2 = off/on; 4 = off/left/right/both (Dual Barrel's two triggers)
         self.value = nn.Linear(self.critic.out_dim, 1)
         for head in (self.move, self.aim, self.fire):
             nn.init.orthogonal_(head.weight, 0.01)

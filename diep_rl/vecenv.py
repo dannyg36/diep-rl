@@ -61,6 +61,7 @@ class DiepVecEnv:
         self.slots_per_game = spec["slots_per_game"]
         self.learner_slots = spec["learner_slots"]
         self.n_move, self.n_aim = spec["n_move"], spec["n_aim"]
+        self.n_fire = spec.get("n_fire", 2)   # 2 = off/on; 4 = off/left/right/both (Dual Barrel)
         self.num_slots = num_workers * self.slots_per_worker
         self.is_learner = (np.arange(self.num_slots) % self.slots_per_game) < self.learner_slots
 
