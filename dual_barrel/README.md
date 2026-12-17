@@ -49,6 +49,9 @@ python sim/tools/add_shotgun_tanks.py && (cd sim && npx tsup)
   was held last step (left, right) and each trigger's reload progress (0 just after a shot, 1 loaded). So the agent
   knows which cannon is ready. The observation is 3 numbers longer than the Booster's, which is another reason
   Booster checkpoints don't load here.
+- **Projectiles that shoot**: each enemy projectile has a flag (the projectile slot that used to be unused) set for
+  ones that fire bullets of their own: Skimmer missiles, Rocketeer rockets, Factory minions. They also count as half as
+  far away when picking the 32 nearest projectiles, so a missile's own spray can't crowd it out of view.
 
 ## Setup
 

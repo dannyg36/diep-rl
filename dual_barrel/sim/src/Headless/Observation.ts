@@ -12,6 +12,14 @@ import AbstractShape from "../Entity/Shape/AbstractShape";
 import Bullet from "../Entity/Tank/Projectile/Bullet";
 import Drone from "../Entity/Tank/Projectile/Drone";
 import Trap from "../Entity/Tank/Projectile/Trap";
+import Skimmer from "../Entity/Tank/Projectile/Skimmer";
+import CrocSkimmer from "../Entity/Tank/Projectile/CrocSkimmer";
+import Rocket from "../Entity/Tank/Projectile/Rocket";
+import Minion from "../Entity/Tank/Projectile/Minion";
+
+/** Projectiles that fire bullets of their own: Skimmer / Croc missiles (spray sideways as they spin),
+ *  Rocketeer rockets, Factory minions. */
+const firesBullets = (p: object) => p instanceof Skimmer || p instanceof CrocSkimmer || p instanceof Rocket || p instanceof Minion;
 import { Entity } from "../Native/Entity";
 import { NUM_TANK_IDS, TANK_DESC_DIM, tankDescriptor } from "./Tanks";
 import type { HeadlessPlayer } from "./Player";
@@ -219,7 +227,9 @@ export function writeObservation(game: GameServer, world: WorldSnapshot, player:
         if (p.styleData.values.opacity <= 0) continue;
         if (!inView(p) || !keep()) continue;
         const dx = p.positionData.values.x - px, dy = p.positionData.values.y - py;
-        projs.push([dx * dx + dy * dy, p]);
+        // projectiles that fire their own bullets count as half as far away, so a missile's spray can't push
+        // the missile itself out of the K_PROJ nearest
+        projs.push([(dx * dx + dy * dy) * (firesBullets(p) ? 0.25 : 1), p]);
     }
     projs.sort((a, b) => a[0] - b[0]);
     o = off + SELF_DIM + K_TANKS * TANK_DIM;
@@ -250,7 +260,7 @@ export function writeObservation(game: GameServer, world: WorldSnapshot, player:
         out[b + 11] = !isDrone && !isTrap ? 1 : 0;
         out[b + 12] = isDrone ? 1 : 0;
         out[b + 13] = isTrap ? 1 : 0;
-        out[b + 14] = 0; // reserved
+        out[b + 14] = firesBullets(p) ? 1 : 0;   // this projectile will fire bullets of its own
         out[b + 15] = Math.min(tca, 75) / 75;
         out[b + 16] = clip(miss / POS);
     }
