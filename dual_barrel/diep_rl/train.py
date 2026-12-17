@@ -340,6 +340,12 @@ def main():
                         stats[f"ram_taken@{g}"].append(info[i, 9])
                     if info.shape[1] >= 13:
                         stats[f"bullet_dealt@{g}"].append(info[i, 11]); stats[f"bullet_taken@{g}"].append(info[i, 12])
+                    if opp_scripted[j] and info.shape[1] >= 26:   # bot playstyles (Bots.ts), for the dashboard
+                        for tag in (("", "aggressive", "balanced", "passive")[int(info[i, 24])],
+                                    ("", "noscreen", "screen")[int(info[i, 25])]):
+                            if tag:
+                                stats[f"win@{tag}"].append(outcome > 0); stats[f"loss@{tag}"].append(outcome < 0)
+                                stats[f"draw@{tag}"].append(outcome == 0)
                     if opp_scripted[j]:
                         by_tank[int(info[i, 4])].append(outcome > 0)
                         tank_window[int(info[i, 4])].append(outcome > 0)

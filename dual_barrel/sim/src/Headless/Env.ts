@@ -168,7 +168,9 @@ export const DEFAULT_CONFIG: EnvConfig = {
 // [11] bullet damage dealt (duel), [12] bullet damage taken  (HP), [13] finishing-practice start HP of the opponent (0 = normal)
 /** Distance bands for the shot counter: <500, 500-700, 700-900, 900-1200, 1200+. Info columns 14..23 = [fired, hit] per band. */
 export const SHOT_BINS = [500, 700, 900, 1200];
-export const INFO_DIM = 24;
+/** [24] opponent bot's style: 0 = not a scripted shooter (rammer, past self, external), 1 aggressive, 2 balanced, 3 passive.
+ *  [25] drone-class bot: 0 = not a drone-class bot, 1 = strafes as usual, 2 = hides behind its drones. */
+export const INFO_DIM = 26;
 /** Opponent id reported in info for games against the external (rival) bot. */
 export const RIVAL_ID = 100;
 
@@ -583,6 +585,10 @@ export class HeadlessEnv {
         this.info[o + 12] = slot.player.damageTaken.bullet;
         this.info[o + 13] = inst.handicap;
         for (let k = 0; k < 10; ++k) this.info[o + 14 + k] = slot.shots[k];
+        const ob = other?.brain;
+        this.info[o + 24] = ob && ob.archetype !== "rammer" && ob.archetype !== "thruster"
+            ? (ob.style === "aggressive" ? 1 : ob.style === "balanced" ? 2 : 3) : 0;
+        this.info[o + 25] = ob && ob.archetype === "drone" ? (ob.screens ? 2 : 1) : 0;
     }
 
     // ------------------------------------------------------------------ construction

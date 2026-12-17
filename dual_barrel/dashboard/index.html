@@ -135,6 +135,13 @@ th { color: var(--text-secondary); font-weight: 500; }
     <div class="card" id="c-draw"></div>
   </div>
 
+  <h2>Bot playstyles</h2>
+  <p class="sub">Win rate vs scripted bots by how they play, last 500 games each. Shooters are aggressive (fight at about half their usual distance), balanced, or passive (1.5x the distance, back off when hurt). Drone classes either strafe as usual or hide behind their own drones and minions.</p>
+  <div class="grid2">
+    <div class="card" id="c-style"></div>
+    <div class="card" id="c-screen"></div>
+  </div>
+
   <h2>What it has learned</h2>
   <p class="sub">How the current policy plays, measured from its own games each update.</p>
   <p class="sub">Win rate vs bots, split by kind of opponent. Each group's line is the average over its classes (equal weight); bot skill shows how hard those bots currently are.</p>
@@ -368,6 +375,16 @@ function render() {
     {min: 0, max: 1, tick: pctTick, height: 130});
   lineChart($("c-draw"), "Timeout draws by opponent", "Share of finished 1v1s that ran out the 90 s clock.", rows,
     grouped(rows, "draw", fmt.pct), {min: 0, max: 1, tick: pctTick, height: 130});
+  const styleSeries = (pre) => [
+    {key: `${pre}@aggressive`, label: "aggressive", color: "--series-2", fmt: fmt.pct},
+    {key: `${pre}@balanced`, label: "balanced", color: "--series-1", fmt: fmt.pct},
+    {key: `${pre}@passive`, label: "passive", color: "--series-3", fmt: fmt.pct}];
+  lineChart($("c-style"), "Win rate vs shooter bots, by style", "All non-rammer bots. Fills in on runs started after styles were added.", rows,
+    styleSeries("win"), {min: 0, max: 1, tick: pctTick});
+  lineChart($("c-screen"), "Win rate vs drone-class bots", "Hiding behind drones vs strafing as usual (Overlord, Manager, Factory, Battleship…).", rows,
+    [{key: "win@screen", label: "hides behind drones", short: "hiding", color: "--series-2", fmt: fmt.pct},
+     {key: "win@noscreen", label: "strafes as usual", short: "strafing", color: "--series-1", fmt: fmt.pct}],
+    {min: 0, max: 1, tick: pctTick});
   lineChart($("c-return"), "Average episode reward by opponent", "+1 win, −1 loss, −0.5 draw, plus damage dealt minus damage taken and small approach/aim bonuses.", rows,
     grouped(rows, "return", v => fmt.num(v, 2), "reward"));
 
