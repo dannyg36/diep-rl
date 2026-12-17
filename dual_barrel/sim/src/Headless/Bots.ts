@@ -8,6 +8,7 @@
 import type GameServer from "../Game";
 import ObjectEntity from "../Entity/Object";
 import TankBody from "../Entity/Tank/TankBody";
+import Drone from "../Entity/Tank/Projectile/Drone";
 import { Archetype, archetypeOf } from "./Tanks";
 import { WorldSnapshot, viewHalfExtents } from "./Observation";
 import type { HeadlessPlayer } from "./Player";
@@ -27,6 +28,12 @@ export class BotBrain {
     /** Per-decision probabilities, set from skill: unskilled bots rarely shoot and often stand around. */
     private fireProb = 1;
     private moveProb = 1;
+    /** Drone classes only: hide behind its own drones / minions (keep them between itself and the target)
+     *  instead of strafing at range. Added after a human Factory beat the agent 5-1 by doing exactly this. */
+    public screens = false;
+    /** Shooters' temperament, a third each: aggressive = fights at about half its usual distance and strafes less;
+     *  passive = fights from 1.5x as far and backs well off once below half health; balanced = as before. */
+    public style: "aggressive" | "balanced" | "passive" = "balanced";
 
     public constructor(
         tankId: number,
@@ -52,6 +59,13 @@ export class BotBrain {
                                base * (0.75 + Math.random() * 0.5), Math.random() < 0.7 * s);
         b.fireProb = 0.1 + 0.9 * s;
         b.moveProb = 0.3 + 0.7 * s;
+        b.screens = a === "drone" && Math.random() < 0.5 * s;   // half of full-strength drone bots
+        if (a !== "rammer" && a !== "thruster") {
+            const u = Math.random();
+            b.style = u < 1 / 3 ? "aggressive" : u < 2 / 3 ? "balanced" : "passive";
+            if (b.style === "aggressive") b.prefDist *= 0.55;
+            if (b.style === "passive") b.prefDist = Math.min(1800, b.prefDist * 1.5);   // stay inside its own screen
+        }
         return b;
     }
 
@@ -104,6 +118,8 @@ export class BotBrain {
                 const n = Math.hypot(lx, ly) || 1;
                 mx = lx / n; my = ly / n;
                 fire = this.archetype === "thruster" || !fighting;
+            } else if (fighting && this.screens && this.screenMove(world, tank, tx, ty)) {
+                mx = this.screenDir[0]; my = this.screenDir[1];
             } else if (fighting) {
                 // hold preferred distance and strafe around the target
                 this.strafeTicks -= tickDelta;
@@ -111,9 +127,12 @@ export class BotBrain {
                     this.strafeTicks = 25 + Math.random() * 75;
                     if (Math.random() < 0.5) this.strafe *= -1;
                 }
-                const radial = dist > this.prefDist + 100 ? 1 : dist < this.prefDist - 100 ? -1 : 0;
-                mx = ux * radial + -uy * this.strafe * 0.8;
-                my = uy * radial + ux * this.strafe * 0.8;
+                let radial = dist > this.prefDist + 100 ? 1 : dist < this.prefDist - 100 ? -1 : 0;
+                const hurt = tank.healthData.values.health < 0.5 * tank.healthData.values.maxHealth;
+                if (this.style === "passive" && hurt) radial = dist < this.prefDist + 400 ? -1 : 0;   // back off to heal
+                const side = this.style === "aggressive" ? 0.4 : 0.8;
+                mx = ux * radial + -uy * this.strafe * side;
+                my = uy * radial + ux * this.strafe * side;
             } else {
                 // farming: drift towards the shape but don't ram it
                 const radial = dist > 350 ? 1 : dist < 200 ? -1 : 0;
@@ -168,7 +187,29 @@ export class BotBrain {
         if (n > 1e-6) { mx /= n; my /= n; } else { mx = 0; my = 0; }
         return { mx, my, aimX, aimY, fire };
     }
+
+    private screenDir: [number, number] = [0, 0];
+
+    /** Screening: move to stand behind its own drones as seen from the target (tx, ty). False if it has fewer than 2 drones out. */
+    private screenMove(world: WorldSnapshot, tank: TankBody, tx: number, ty: number): boolean {
+        let n = 0, cx = 0, cy = 0;
+        for (const p of world.projectiles) {
+            if (!(p instanceof Drone) || p.relationsData.values.owner !== tank) continue;
+            cx += p.positionData.values.x; cy += p.positionData.values.y; ++n;
+        }
+        if (n < 2) return false;
+        cx /= n; cy /= n;
+        const ax = cx - tx, ay = cy - ty, an = Math.hypot(ax, ay) || 1;       // target -> drones, continued past them
+        const gx = cx + ax / an * SCREEN_BEHIND, gy = cy + ay / an * SCREEN_BEHIND;
+        const px = tank.positionData.values.x, py = tank.positionData.values.y;
+        const dx = gx - px, dy = gy - py, dn = Math.hypot(dx, dy);
+        this.screenDir = dn > 60 ? [dx / dn, dy / dn] : [0, 0];
+        return true;
+    }
 }
+
+/** Where a screening drone bot moves: SCREEN_BEHIND units behind the middle of its drones, on the far side from the target. */
+const SCREEN_BEHIND = 250;
 
 /** Direction to aim so a projectile of speed `s` meets a target at relative pos (dx,dy) moving at (vx,vy). */
 function intercept(dx: number, dy: number, vx: number, vy: number, s: number): [number, number] {

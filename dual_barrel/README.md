@@ -44,6 +44,10 @@ python sim/tools/add_shotgun_tanks.py && (cd sim && npx tsup)
 - **Close starts**: 40% of training games start 300–700 apart, except against rammers, where they start 900–1,200
   apart and never closer than 900 (`close_start_ram`), so it gets a few volleys before contact.
 - **Opponents**: 80% scripted bots, 20% past copies of itself (`p_scripted=0.8`).
+- **Bot playstyles** (`sim/src/Headless/Bots.ts`): every shooter bot is aggressive (about half its usual distance,
+  less strafing), balanced, or passive (1.5x the distance, backs off below half health), a third each. Half of
+  full-strength drone bots hide behind their own drones and minions instead of strafing. Both apply in the
+  scoreboard too, so its scores aren't comparable with runs scored before this change.
 - New tanks get ids 56 and 57. The observation's one-hot covers ids 0–55, so its own class shows only as "unknown".
 - **Cannon inputs** (`sim/src/Headless/Observation.ts`): the self part of the observation ends with which trigger
   was held last step (left, right) and each trigger's reload progress (0 just after a shot, 1 loaded). So the agent
