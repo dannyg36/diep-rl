@@ -47,7 +47,7 @@ STRATEGIES = {
     "orbit800_nolead": dict(r=800, lead=0),
 }
 
-BULLET_SPEED = 29.0   # units per tick: Dual Barrel pellets at 3 bullet-speed points, (20 + 3*3) * 1.0 (only used for lead)
+BULLET_SPEED = 41.0   # units per tick: Dual Barrel pellets at 7 bullet-speed points, (20 + 3*7) * 1.0 (only used for lead)
 POS, VEL = 1000.0, 30.0
 
 

@@ -112,16 +112,18 @@ SHOTGUN, DUAL_BARREL = 56, 57
 DUAL_PATH = [7, SHOTGUN, DUAL_BARREL]
 AGENT = dict(
     agent_path=DUAL_PATH,
-    # 12-pellet volleys hit hardest up close: max reload / damage / penetration, max movement to close in
-    agent_build="0/2/0/3/7/7/7/7",
-    agent_priority=["reload", "damage", "pen", "move", "bspeed", "maxhp"],
+    # glass cannon: max bullet speed / penetration / damage / reload, movement 5, nothing in health or body
+    agent_build="0/0/0/7/7/7/7/5",
+    agent_priority=["reload", "damage", "pen", "bspeed", "move"],
     n_fire=4,
 )
 # The DUEL and FFA presets above were the Booster's; they become the Dual Barrel's here, so every tool that starts
 # from them (train, scoreboard, evaluate, scripts) plays the Dual Barrel.
 DUEL.update(AGENT)
-# shotgun range: pull in to 600, not the Booster's 900; aim_boost paid the Booster for thrusting, so it is off
-DUEL["reward"] = dict(DUEL["reward"], range_far=600, aim_boost=0.0)
+# No preferred fighting distance: the approach pull is off (approach=0), so only damage dealt / taken and the result
+# decide how close it fights. Games start 600-2200 apart (40% at 300-700), mostly on screen, so it still meets the
+# enemy. aim_boost paid the Booster for thrusting, so it is off too.
+DUEL["reward"] = dict(DUEL["reward"], approach=0.0, range_far=0, aim_boost=0.0)
 FFA.update(AGENT)
 
 PRESETS = {"duel": DUEL, "ffa": FFA}

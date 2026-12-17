@@ -19,7 +19,7 @@ cannon fires 12 pellets (3 groups of 4); **left click fires the left cannon, rig
 | Pellet size | 0.31 of the tank's radius | in-game screenshot and clip |
 | Spread | ±11° | in-game screenshot |
 | Recoil | 0.58 per pellet: ~14 units/tick backwards per volley | clip (alternate cannons, no keys held) |
-| Lifetime | 35 ticks (~2,000 units at max bullet speed, ~1,450 at 3) | clip: every volley fades 84–87 frames after firing |
+| Lifetime | 35 ticks (~2,000 units at max bullet speed, the agent's build) | clip: every volley fades 84–87 frames after firing |
 | Looks | narrow twin barrels under a wide drawn-only barrel | wiki pictures |
 
 Clip measurements are rough (about ±15%) and assume a level-45 player. Shotgun's recoil and lifetime are copied from
@@ -34,9 +34,9 @@ python sim/tools/add_shotgun_tanks.py && (cd sim && npx tsup)
 - **4 fire choices** (`n_fire=4`): off / left / right / both. The env sends them as left and right mouse buttons
   (`Player.applyInputs`); a barrel's `trigger` field (`"left"`, `"right"`, `"none"` for drawn-only) picks its button
   (`Barrel.ts`). The policy's fire head has 4 outputs, so **Booster checkpoints can't be loaded with `--init`**.
-- **Presets** (`diep_rl/configs.py`): `duel` and `ffa` play the Dual Barrel, build `0/2/0/3/7/7/7/7`
-  (regen / max HP / body / bullet speed / pen / damage / reload / move). The duel reward pulls the agent in to 600
-  units (the Booster's was 900) and drops the Booster's thrust bonus (`aim_boost`).
+- **Presets** (`diep_rl/configs.py`): `duel` and `ffa` play the Dual Barrel, build `0/0/0/7/7/7/7/5`
+  (regen / max HP / body / bullet speed / pen / damage / reload / move). The duel reward has no preferred distance
+  (the Booster was pulled in to 900 units; here `approach` is 0) and drops the Booster's thrust bonus (`aim_boost`).
 - New tanks get ids 56 and 57. The observation's one-hot covers ids 0–55, so its own class shows only as "unknown".
 - **Cannon inputs** (`sim/src/Headless/Observation.ts`): the self part of the observation ends with which trigger
   was held last step (left, right) and each trigger's reload progress (0 just after a shot, 1 loaded). So the agent
