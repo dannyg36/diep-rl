@@ -43,6 +43,11 @@ python sim/tools/add_shotgun_tanks.py && (cd sim && npx tsup)
   Against rammers it pays 0.02 per second for every 100 units it is closer than 800 (`ram_near_cost`).
 - **Close starts**: 40% of training games start 300–700 apart, except against rammers, where they start 900–1,200
   apart and never closer than 900 (`close_start_ram`), so it gets a few volleys before contact.
+- **Aim** (`aim_relative`, `sim/src/Headless/Aim.ts`): the 24 aim actions are offsets from the nearest enemy tank on
+  screen (0, ±3, ±6, ±10, ±15, ±21, ±28, ±38, ±50, ±70, ±100, ±140, 180 degrees), not 24 fixed compass directions.
+  "Aim at it" is always the same action, small offsets lead a moving target, large ones still reach drones,
+  rockets or a backwards shot for recoil. With no enemy on screen the offset turns from its last aim. Checkpoints
+  from before this used absolute aim: start from one with `--init ... --reset-aim`.
 - **Opponents**: 80% scripted bots, 20% past copies of itself (`p_scripted=0.8`).
 - **Bot playstyles** (`sim/src/Headless/Bots.ts`): every shooter bot is aggressive (about half its usual distance,
   less strafing), balanced, or passive (1.5x the distance up to 1,050, backs off below half health but stays in

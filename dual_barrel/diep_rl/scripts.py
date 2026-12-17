@@ -61,8 +61,19 @@ def _mv(theta: torch.Tensor) -> torch.Tensor:
     return torch.round(torch.remainder(theta, 2 * np.pi) / (np.pi / 4)).long() % 8 + 1
 
 
+def aim_bin(ang: torch.Tensor, enemy_ang: torch.Tensor, n_aim: int, offsets_deg=None) -> torch.Tensor:
+    """Aim action for a world direction `ang`. Absolute aim: the nearest of n_aim even directions. Relative aim
+    (offsets_deg from the env spec, see sim Aim.ts): the offset from the nearest enemy's direction closest to it."""
+    if offsets_deg is None:
+        return torch.round(torch.remainder(ang, 2 * np.pi) / (2 * np.pi) * n_aim).long() % n_aim
+    off = torch.tensor(offsets_deg, dtype=ang.dtype, device=ang.device) * (np.pi / 180)
+    rel = torch.remainder(ang - enemy_ang + np.pi, 2 * np.pi) - np.pi
+    gap = torch.remainder(rel[:, None] - off[None, :] + np.pi, 2 * np.pi) - np.pi
+    return gap.abs().argmin(1)
+
+
 def script_actions(obs: torch.Tensor, P: torch.Tensor, step_idx: torch.Tensor, slot_idx: torch.Tensor,
-                   layout: dict, n_aim: int) -> torch.Tensor:
+                   layout: dict, n_aim: int, offsets_deg=None) -> torch.Tensor:
     """[move, aim, fire] per state. obs [N, D]; P [N, len(PARAMS)] strategy per state; step/slot idx [N] (strafe phase)."""
     S = layout["self"]
     KT, TD = layout["tanks"]
@@ -81,7 +92,7 @@ def script_actions(obs: torch.Tensor, P: torch.Tensor, step_idx: torch.Tensor, s
         t = torch.sqrt(tx * tx + ty * ty) / BULLET_SPEED
         tx, ty = dx + rvx * t * lead, dy + rvy * t * lead
     ang = torch.atan2(ty, tx)
-    aim = torch.round(torch.remainder(ang, 2 * np.pi) / (2 * np.pi) * n_aim).long() % n_aim
+    aim = aim_bin(ang, torch.atan2(dy, dx), n_aim, offsets_deg)
 
     # movement: hold range r, circle sideways
     radial = torch.where(d > r + band, 1.0, torch.where(d < r - band, -1.0, 0.0))
@@ -178,7 +189,7 @@ def script_fn(name_or_dict):
     def f(obs, step, env):
         n = obs.shape[0]
         a = script_actions(obs, vec.expand(n, -1), torch.full((n,), step), torch.arange(n),
-                           env.spec["layout"], env.n_aim)
+                           env.spec["layout"], env.n_aim, env.spec.get("aim_offsets_deg"))
         a[:, 2] *= getattr(env, "n_fire", 2) - 1                 # fire = every trigger (both Dual Barrel cannons)
         return a
     return f

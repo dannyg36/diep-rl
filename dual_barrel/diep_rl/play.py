@@ -57,7 +57,8 @@ def main():
     frame_skip = env.get("frame_skip", 2)
     obs_dim = sum([ck["layout"]["self"]] + [k * f for k, f in (ck["layout"]["tanks"], ck["layout"]["proj"], ck["layout"]["shapes"])])
     join = {"gamemode": a.gamemode, "name": a.name, "level": a.level, "path": env["agent_path"],
-            "build": env["agent_build"], "priority": env["agent_priority"], "mask_class_ids": env.get("mask_class_ids", HOLDOUT_TANKS)}
+            "build": env["agent_build"], "priority": env["agent_priority"], "mask_class_ids": env.get("mask_class_ids", HOLDOUT_TANKS),
+            "aim_relative": bool(env.get("aim_relative"))}
     if a.spawn:
         join.update(x=a.spawn[0], y=a.spawn[1])
     if a.near is not None:

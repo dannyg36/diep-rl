@@ -18,6 +18,7 @@ import { HeadlessPlayer } from "./Player";
 import { OBS_DIM, maskedClassIds, snapshotWorld, writeObservation } from "./Observation";
 import { StatName, parseBuild, statByName, upgradePathTo, defaultBuildFor, defaultPriorityFor } from "./Tanks";
 import { BotBrain } from "./Bots";
+import { AIM_OFFSETS_DEG, aimAngle, nearestEnemyAngle } from "./Aim";
 import { ArenaFlags } from "../Const/Enums";
 
 const AGENT_PORT = parseInt(process.env.AGENT_PORT || "8091");
@@ -38,6 +39,8 @@ interface JoinRequest {
     y?: number;
     /** Run one of the training bots instead of taking actions from the socket (for playtesting against them). */
     bot?: { tank: number; skill?: number; build?: string; respawn?: boolean };
+    /** The checkpoint was trained with target-relative aim (Aim.ts): aim actions are offsets from the nearest enemy. */
+    aim_relative?: boolean;
     /** Classes the agent never trained against: hide their identity, as in training (only the descriptor shows). */
     mask_class_ids?: number[];
 }
@@ -61,6 +64,8 @@ class AgentSession {
     private pendingJoin: JoinRequest | null = null;
     private lastJoin: JoinRequest | null = null;
     private action = { move: 0, aim: 0, fire: 0 };
+    /** World angle of the current aim action, fixed when the action arrives (as in training). */
+    private aimAng = 0;
     private obs = new Float32Array(OBS_DIM);
     private wasAlive = false;
     private brain: BotBrain | null = null;
@@ -84,8 +89,13 @@ class AgentSession {
 
     public setAction(move: number, aim: number, fire: number) {
         this.action.move = Math.max(0, Math.min(8, move | 0));
-        this.action.aim = ((aim | 0) % N_AIM + N_AIM) % N_AIM;
+        const rel = !!this.lastJoin?.aim_relative;
+        const n = rel ? AIM_OFFSETS_DEG.length : N_AIM;
+        this.action.aim = ((aim | 0) % n + n) % n;
         this.action.fire = Math.max(0, Math.min(3, fire | 0));   // bit mask: 1 left click, 2 right click
+        const p = this.player, game = this.game;
+        const base = rel && p && p.isAlive() && game ? nearestEnemyAngle(snapshotWorld(game), p) : null;
+        this.aimAng = aimAngle(rel, this.action.aim, n, base, this.aimAng);
     }
 
     private preEntity() {
@@ -141,7 +151,7 @@ class AgentSession {
             return;
         }
         const t = p.tank!;
-        const ang = (this.action.aim / N_AIM) * Math.PI * 2;
+        const ang = this.aimAng;
         const [mx, my] = MOVE_DIRS[this.action.move];
         p.applyInputs(mx, my, t.positionData.values.x + Math.cos(ang) * 400, t.positionData.values.y + Math.sin(ang) * 400, this.action.fire);
     }
@@ -153,8 +163,8 @@ class AgentSession {
         const alive = p.isAlive();
         writeObservation(game, snapshotWorld(game), p, { posSigma: 0, dropProb: 0 }, {
             lastMove: this.action.move,
-            lastAimCos: Math.cos((this.action.aim / N_AIM) * Math.PI * 2),
-            lastAimSin: Math.sin((this.action.aim / N_AIM) * Math.PI * 2),
+            lastAimCos: Math.cos(this.aimAng),
+            lastAimSin: Math.sin(this.aimAng),
             lastFire: this.action.fire | 0,
             timeLeftFrac: 1, // no time limit live; training episodes start at 1
         }, this.obs, 0);

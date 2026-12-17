@@ -119,6 +119,9 @@ AGENT = dict(
 )
 # The DUEL and FFA presets above were the Booster's; they become the Dual Barrel's here, so every tool that starts
 # from them (train, scoreboard, evaluate, scripts) plays the Dual Barrel.
+# aim_relative: aim actions are offsets from the nearest enemy tank on screen (sim Aim.ts), fine near 0. With absolute
+# aim the barrel swung 90-180 degrees between shots and volleys went off target: aim only matters when a cannon fires.
+AGENT["aim_relative"] = True
 DUEL.update(AGENT)
 # Rammers: close starts at 900-1200 (2-4 volleys of warning) instead of 300-700, and never closer than 900. Point-blank
 # starts against a max-speed rammer left about one volley before contact and taught little. Other classes keep 300-700:

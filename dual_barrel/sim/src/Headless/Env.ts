@@ -22,6 +22,7 @@ import {
 import { OBS_DIM, ObsNoise, WorldSnapshot, maskedClassIds, snapshotWorld, writeObservation } from "./Observation";
 import { ShotHooks } from "./ShotHooks";
 import Drone from "../Entity/Tank/Projectile/Drone";
+import { AIM_OFFSETS_DEG, aimAngle, nearestEnemyAngle } from "./Aim";
 import Trap from "../Entity/Tank/Projectile/Trap";
 
 export interface RewardConfig {
@@ -79,6 +80,9 @@ export interface EnvConfig {
     frame_skip: number;
     max_game_ticks: number;
     n_aim: number;
+    /** Aim actions are offsets from the nearest enemy tank on screen (Aim.ts) instead of absolute directions.
+     *  Forces n_aim to AIM_OFFSETS_DEG.length. */
+    aim_relative?: boolean;
     /** Fire choices for the policy: 2 = off / on (left click), 4 = off / left / right / both (Dual Barrel). */
     n_fire?: number;
     p_scripted: number;
@@ -277,6 +281,7 @@ export class HeadlessEnv {
         this.cfg = { ...DEFAULT_CONFIG, ...cfg, reward: { ...DEFAULT_CONFIG.reward, ...(cfg.reward ?? {}) },
                      dr_ranges: { ...DEFAULT_CONFIG.dr_ranges, ...(cfg.dr_ranges ?? {}) } };
         if (this.cfg.mode === "duel" && this.cfg.slots_per_game !== 2) throw new Error("duel mode needs slots_per_game = 2");
+        if (this.cfg.aim_relative) this.cfg.n_aim = AIM_OFFSETS_DEG.length;
         if (this.cfg.learner_slots < 1 || this.cfg.learner_slots > this.cfg.slots_per_game) throw new Error("bad learner_slots");
         this.numSlots = this.cfg.num_games * this.cfg.slots_per_game;
         this.obs = new Float32Array(this.numSlots * OBS_DIM);
@@ -369,7 +374,8 @@ export class HeadlessEnv {
                     const base = (gi * S + s) * 3;
                     const mv = clampInt(actions[base], 0, 8), aim = clampInt(actions[base + 1], 0, cfg.n_aim - 1);
                     const fire = clampInt(actions[base + 2], 0, (cfg.n_fire ?? 2) - 1);
-                    const angle = (aim / cfg.n_aim) * Math.PI * 2;
+                    const angle = aimAngle(!!cfg.aim_relative, aim, cfg.n_aim,
+                        cfg.aim_relative ? nearestEnemyAngle(world, slot.player) : null, Math.atan2(slot.lastAimSin, slot.lastAimCos));
                     slot.queue.push({ at, mx: MOVE_DIRS[mv][0], my: MOVE_DIRS[mv][1], angle, aimX: 0, aimY: 0, world: false, fire });
                     slot.lastMove = mv; slot.lastAimCos = Math.cos(angle); slot.lastAimSin = Math.sin(angle); slot.lastFire = fire;
                 } else if (slot.brain) {

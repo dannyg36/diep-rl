@@ -19,7 +19,7 @@ import torch
 
 from .configs import GROUPS, PRESETS, opp_group
 from .model import Policy, OBS_VERSION, upgrade_checkpoint
-from .scripts import STRATEGIES, script_actions, strategy_vector
+from .scripts import STRATEGIES, aim_bin, script_actions, strategy_vector
 from .vecenv import DiepVecEnv
 
 
@@ -33,13 +33,13 @@ TEACH_TANKS = set(TEACH_STRATEGY)
 _STRAT_ID = {"kite": 0, "charge": 1, "orbit": 2}
 
 
-def teacher_actions(obs, strat, step_idx, slot_idx, S, n_aim):
+def teacher_actions(obs, strat, step_idx, slot_idx, S, n_aim, offsets_deg=None):
     """Teacher action [move, aim, fire] for each state. strat: 0 kite, 1 charge, 2 orbit (tensor per state)."""
     ang = torch.atan2(obs[:, S + 2], obs[:, S + 1])
     d = obs[:, S + 3] * 1000
     def mv(theta):
         return torch.round(torch.remainder(theta, 2 * np.pi) / (np.pi / 4)).long() % 8 + 1
-    aim = torch.round(torch.remainder(ang, 2 * np.pi) / (2 * np.pi) * n_aim).long() % n_aim
+    aim = aim_bin(ang, ang, n_aim, offsets_deg)
     kite = torch.where(d < 600, mv(ang + np.pi), torch.zeros_like(aim))
     charge = mv(ang)
     side = torch.where(((step_idx // 50) + slot_idx) % 2 == 0, 1.0, -1.0)   # switch circling direction every ~4 s
@@ -75,6 +75,8 @@ def parse_args():
     p.add_argument("--target-kl", type=float, default=0.03, help="stop the PPO epoch loop early past this approx KL")
     p.add_argument("--hidden", type=int, default=256)
     p.add_argument("--init", default=None, help="checkpoint to start from (e.g. duel -> ffa)")
+    p.add_argument("--reset-aim", action="store_true",
+                   help="with --init: start the aim head from scratch (needed when the aim action changes meaning)")
     p.add_argument("--keep-skill", type=int, default=1, help="with --init: start bot difficulty where that run left off (0 = reset to the preset)")
     p.add_argument("--focus", type=int, default=1, help="duel: sample bot classes it loses to more often (0 = uniform)")
     p.add_argument("--class-share", nargs="*", default=[], metavar="TANK=SHARE",
@@ -196,6 +198,10 @@ def main():
         ck = upgrade_checkpoint(torch.load(args.init, map_location=dev))
         policy.load_state_dict(ck["model"])
         print(f"initialised from {args.init}")
+        if args.reset_aim:
+            torch.nn.init.orthogonal_(policy.aim.weight, 0.01)   # same start as a fresh model: near-uniform aim
+            torch.nn.init.zeros_(policy.aim.bias)
+            print("aim head reset (aim action changed meaning)")
         if not ck.get("pool_fix"):
             print("WARNING: that checkpoint was trained with the empty-set pooling bug; its weights only fit the broken "
                   "inputs. Training from scratch (no --init) is recommended.", flush=True)
@@ -384,8 +390,11 @@ def main():
             S = env.spec["layout"]["self"]
             seen = obs_buf[:, :, S] > 0.5                       # nearest enemy tank on screen
             dx, dy = obs_buf[:, :, S + 1], obs_buf[:, :, S + 2]
-            aim = act_buf[:, :, 1].float() * (2 * np.pi / env.n_aim)
-            err = torch.remainder(aim - torch.atan2(dy, dx) + np.pi, 2 * np.pi) - np.pi
+            if env.spec.get("aim_offsets_deg"):   # relative aim: the action is already the offset from the nearest enemy
+                err = torch.tensor(env.spec["aim_offsets_deg"], device=act_buf.device, dtype=torch.float32)[act_buf[:, :, 1]] * (np.pi / 180)
+            else:
+                aim = act_buf[:, :, 1].float() * (2 * np.pi / env.n_aim)
+                err = torch.remainder(aim - torch.atan2(dy, dx) + np.pi, 2 * np.pi) - np.pi
             def _beh(mask):
                 vis = seen & mask
                 if not mask.any():
@@ -415,7 +424,8 @@ def main():
         if args.teach > 0 and b_teach.any():
             Sx = env.spec["layout"]["self"]
             ar = torch.arange(T * NL, device=dev)
-            b_tact = teacher_actions(b_obs, b_strat.clamp(min=0), ar // NL + update * T, ar % NL, Sx, env.n_aim)
+            b_tact = teacher_actions(b_obs, b_strat.clamp(min=0), ar // NL + update * T, ar % NL, Sx, env.n_aim,
+                                     env.spec.get("aim_offsets_deg"))
             b_tact[:, 2] *= env.n_fire - 1                     # fire = every trigger
             b_teach = b_teach & (b_obs[:, Sx] > 0.5)          # only when the enemy is on screen
         teach_losses = []
@@ -430,7 +440,7 @@ def main():
             b_sact = torch.zeros(T * NL, 3, dtype=torch.long, device=dev)
             m_ = b_script
             b_sact[m_] = script_actions(b_obs[m_], script_P[b_srow[m_]], ar_[m_] // NL + update * T, ar_[m_] % NL,
-                                        env.spec["layout"], env.n_aim)
+                                        env.spec["layout"], env.n_aim, env.spec.get("aim_offsets_deg"))
             b_sact[:, 2] *= env.n_fire - 1                     # fire = every trigger
         for _ in range(args.epochs):
             if approx_kl > args.target_kl:

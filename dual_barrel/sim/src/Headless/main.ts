@@ -22,6 +22,7 @@ const toStderr = (...args: any[]) => { process.stderr.write(format(...args) + "\
 console.log = toStderr; console.info = toStderr; console.warn = toStderr; console.debug = toStderr;
 
 import { HeadlessEnv, INFO_DIM } from "./Env";
+import { AIM_OFFSETS_DEG } from "./Aim";
 import { OBS_DIM, OBS_LAYOUT } from "./Observation";
 import { NUM_TANK_IDS } from "./Tanks";
 import { External } from "./External";
@@ -81,6 +82,7 @@ function handle(type: number, payload: Buffer) {
                 obs_dim: OBS_DIM, layout: OBS_LAYOUT, info_dim: INFO_DIM, num_tank_ids: NUM_TANK_IDS,
                 num_slots: env.numSlots, slots_per_game: env.cfg.slots_per_game, learner_slots: env.cfg.learner_slots,
                 n_move: 9, n_aim: env.cfg.n_aim, n_fire: env.cfg.n_fire ?? 2, config: env.cfg,
+                aim_offsets_deg: env.cfg.aim_relative ? AIM_OFFSETS_DEG : null,
             }), "utf8"));
             return;
         }
