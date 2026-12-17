@@ -343,7 +343,7 @@ export class HeadlessEnv {
                     const fire = clampInt(actions[base + 2], 0, (cfg.n_fire ?? 2) - 1);
                     const angle = (aim / cfg.n_aim) * Math.PI * 2;
                     slot.queue.push({ at, mx: MOVE_DIRS[mv][0], my: MOVE_DIRS[mv][1], angle, aimX: 0, aimY: 0, world: false, fire });
-                    slot.lastMove = mv; slot.lastAimCos = Math.cos(angle); slot.lastAimSin = Math.sin(angle); slot.lastFire = fire > 0 ? 1 : 0;
+                    slot.lastMove = mv; slot.lastAimCos = Math.cos(angle); slot.lastAimSin = Math.sin(angle); slot.lastFire = fire;
                 } else if (slot.brain) {
                     const d = slot.brain.decide(game, world, slot.player, cfg.frame_skip);
                     slot.queue.push({ at, mx: d.mx, my: d.my, angle: 0, aimX: d.aimX, aimY: d.aimY, world: true, fire: d.fire });

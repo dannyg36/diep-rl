@@ -155,7 +155,7 @@ class AgentSession {
             lastMove: this.action.move,
             lastAimCos: Math.cos((this.action.aim / N_AIM) * Math.PI * 2),
             lastAimSin: Math.sin((this.action.aim / N_AIM) * Math.PI * 2),
-            lastFire: this.action.fire ? 1 : 0,
+            lastFire: this.action.fire | 0,
             timeLeftFrac: 1, // no time limit live; training episodes start at 1
         }, this.obs, 0);
         const body = Buffer.allocUnsafe(1 + 4 + OBS_DIM * 4);

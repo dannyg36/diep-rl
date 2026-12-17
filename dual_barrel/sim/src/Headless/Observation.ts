@@ -20,9 +20,11 @@ export const K_TANKS = 8;
 export const K_PROJ = 32;
 export const K_SHAPES = 16;
 
-/** Last action fed back to the policy: move (9 one-hot), aim (cos, sin), fire. */
-export const LAST_ACTION_DIM = 12;
-export const SELF_DIM = 19 + 8 + NUM_TANK_IDS + LAST_ACTION_DIM;
+/** Last action fed back to the policy: move (9 one-hot), aim (cos, sin), fire left, fire right. */
+export const LAST_ACTION_DIM = 13;
+/** Reload progress of the left- and right-trigger cannons (0 = just fired, 1 = loaded). */
+export const CANNON_DIM = 2;
+export const SELF_DIM = 19 + 8 + NUM_TANK_IDS + LAST_ACTION_DIM + CANNON_DIM;
 export const TANK_DIM = 17 + NUM_TANK_IDS + TANK_DESC_DIM; // class descriptor appended last (obs version 2)
 
 /** Classes whose identity is never shown (held-out opponents): the agent only sees their descriptor. */
@@ -79,10 +81,26 @@ const gauss = () => {
 
 const clip = (x: number, lo = -5, hi = 5) => (x < lo ? lo : x > hi ? hi : x);
 
+/**
+ * Reload progress of the cannons on one trigger: 0 right after a shot, 1 when the next shot can go out.
+ * Barrels without a trigger count as left; drawn-only barrels ("none") are skipped; 0 if there are none.
+ */
+function cannonReady(tank: TankBody, trigger: "left" | "right"): number {
+    let best = -1;
+    for (const b of tank.barrels) {
+        const t = (b.definition as any).trigger ?? "left";
+        if (t !== trigger) continue;
+        const full = b.shootCycle.reloadTime * (1 + b.definition.delay);
+        best = Math.max(best, full > 0 ? Math.min(1, b.shootCycle.pos / full) : 1);
+    }
+    return best < 0 ? 0 : best;
+}
+
 export interface SelfExtras {
     lastMove: number;
     lastAimCos: number;
     lastAimSin: number;
+    /** Fire buttons held last step, as a bit mask: 1 = left, 2 = right. */
     lastFire: number;
     timeLeftFrac: number;
 }
@@ -159,7 +177,10 @@ export function writeObservation(game: GameServer, world: WorldSnapshot, player:
     o += 9;
     out[o++] = extras.lastAimCos;
     out[o++] = extras.lastAimSin;
-    out[o++] = extras.lastFire;
+    out[o++] = extras.lastFire & 1 ? 1 : 0;         // left trigger held last step
+    out[o++] = extras.lastFire & 2 ? 1 : 0;         // right trigger held last step
+    out[o++] = cannonReady(tank, "left");
+    out[o++] = cannonReady(tank, "right");
 
     // ---- tanks
     o = off + SELF_DIM;

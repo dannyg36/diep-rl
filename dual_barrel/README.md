@@ -37,8 +37,11 @@ python sim/tools/add_shotgun_tanks.py && (cd sim && npx tsup)
 - **Presets** (`diep_rl/configs.py`): `duel` and `ffa` play the Dual Barrel, build `0/2/0/3/7/7/7/7`
   (regen / max HP / body / bullet speed / pen / damage / reload / move). The duel reward pulls the agent in to 600
   units (the Booster's was 900) and drops the Booster's thrust bonus (`aim_boost`).
-- New tanks get ids 56 and 57. The observation's one-hot covers ids 0–55, so its own class shows only as "unknown";
-  the observation size is unchanged.
+- New tanks get ids 56 and 57. The observation's one-hot covers ids 0–55, so its own class shows only as "unknown".
+- **Cannon inputs** (`sim/src/Headless/Observation.ts`): the self part of the observation ends with which trigger
+  was held last step (left, right) and each trigger's reload progress (0 just after a shot, 1 loaded). So the agent
+  knows which cannon is ready. The observation is 3 numbers longer than the Booster's, which is another reason
+  Booster checkpoints don't load here.
 
 ## Setup
 
