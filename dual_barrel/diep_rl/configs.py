@@ -124,6 +124,9 @@ DUEL.update(AGENT)
 # starts against a max-speed rammer left about one volley before contact and taught little. Other classes keep 300-700:
 # that is where a shotgun should win.
 DUEL["close_start_ram"] = [0.4, 900, 1200]
+# 80% of games vs scripted bots, 20% vs itself (the Booster used 50-60% bots): the goal is the 32 bot classes, and
+# mirror matches mostly teach it to fight another Dual Barrel.
+DUEL["p_scripted"] = 0.8
 # No pull toward a preferred distance (approach=0), but a cost for staying out of range: range_cost per second for
 # every 1000 units beyond range_far (both alive). 1200 is the top/bottom edge of its screen, past which the enemy can
 # drop out of view, and where about a third of a volley still lands. Added after dual1 nearly killed bots, then stood
