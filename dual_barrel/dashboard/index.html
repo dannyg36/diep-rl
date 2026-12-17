@@ -89,10 +89,8 @@ svg .end-label { fill: var(--text-primary); font-weight: 600; }
 .classes .row { display: grid; grid-template-columns: 130px 1fr 48px; gap: 8px; align-items: center; padding: 3px 0; border-radius: 6px; }
 .classes .row:hover, .classes .row:focus { background: var(--page); outline: none; }
 .classes .name { text-align: right; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.classes .row.focus .name { color: var(--text-primary); font-weight: 600; }
 .classes .track { height: 14px; position: relative; }
 .classes .fill { height: 14px; background: var(--series-1); border-radius: 0 4px 4px 0; min-width: 2px; }
-.classes .row.focus .fill { box-shadow: 0 0 0 2px var(--surface-1), 0 0 0 3px var(--text-primary); }
 .classes .val { font-variant-numeric: tabular-nums; }
 .tag { font-size: 11px; color: var(--text-secondary); font-weight: 400; }
 .empty { color: var(--text-secondary); padding: 24px 0; text-align: center; }
@@ -135,13 +133,6 @@ th { color: var(--text-secondary); font-weight: 500; }
   <div class="grid2" style="margin-top:12px">
     <div class="card" id="c-loss"></div>
     <div class="card" id="c-draw"></div>
-  </div>
-
-  <h2>Validation: Penta Shot</h2>
-  <p class="sub">Each saved checkpoint vs Penta Shot bots, the same 200 games every time, no randomization. Run <code>python -m diep_rl.validate runs/&lt;run&gt; --watch</code> to fill this in.</p>
-  <div class="grid2">
-    <div class="card" id="c-val"></div>
-    <div class="card" id="c-val-easy"></div>
   </div>
 
   <h2>What it has learned</h2>
@@ -198,7 +189,6 @@ const TANKS = {0:"Tank",2:"Triplet",5:"Octo Tank",10:"Destroyer",12:"Overlord",1
   28:"Predator",29:"Sprayer",32:"Gunner Trapper",33:"Overtrapper",34:"Mega Trapper",35:"Tri-Trapper",38:"Landmine",
   39:"Auto Gunner",40:"Auto 5",42:"Spread Shot",43:"Streamliner",48:"Battleship",49:"Annihilator",50:"Auto Smasher",
   51:"Spike",52:"Factory",54:"Skimmer",55:"Rocketeer"};
-const FOCUS_TANK = 14; // Penta Shot: pinned to a big share of training games
 // opponent groups (match the bots' archetypes in sim/src/Headless/Tanks.ts)
 const GROUP_RAM = new Set([23, 24, 38, 50, 51]);                          // Booster, Fighter, Landmine, Auto Smasher, Spike
 const GROUP_DRONE = new Set([12, 17, 26, 33, 48, 52, 32, 34, 35]);         // drone classes + trappers
@@ -364,14 +354,7 @@ function render() {
   tileFor("Win rate vs bots", "win_bot", fmt.pct);
   { const r = latest(rows, "bot_skill"); if (r) tiles.lastChild.querySelector(".delta").textContent += ` · bot skill ${fmt.pct(r.bot_skill)}`; }
   tileFor("Win rate vs its past self", "win_self", fmt.pct);
-  const penta = latest(rows, "win_vs_bot_by_tank");
-  const val = data.val || [];
-  const vl = val[val.length - 1], vp = val[val.length - 2];
-  let vtxt = vl ? `update ${vl.update}` : "not run yet", vdir = "";
-  if (vl && vp) { const d = vl.val_win - vp.val_win; vtxt = `${d > 0 ? "▲" : d < 0 ? "▼" : "■"} ${Math.abs(d * 100).toFixed(1)} pts vs previous checkpoint`; vdir = d > 0 ? "up" : d < 0 ? "down" : ""; }
-  if (vl && vl.leaked && vl.leaked.length) { vtxt = "not clean: trained on held-out class"; vdir = "down"; }
-  if (vl && vl.val_loss != null) vtxt = `loss ${fmt.pct(vl.val_loss)} · draw ${fmt.pct(vl.val_draw ?? Math.max(0, 1 - vl.val_win - vl.val_loss))}` + (vtxt ? ` · ${vtxt}` : "");
-  tiles.append(tile("Validation: win rate vs Penta Shot", vl ? fmt.pct(vl.val_win) : "–", vtxt, vdir));
+  const byTank = latest(rows, "win_vs_bot_by_tank");
   tileFor("Average episode reward", "return", v => fmt.num(v, 2));
 
   const w = $("c-win");
@@ -385,18 +368,6 @@ function render() {
     {min: 0, max: 1, tick: pctTick, height: 130});
   lineChart($("c-draw"), "Timeout draws by opponent", "Share of finished 1v1s that ran out the 90 s clock.", rows,
     grouped(rows, "draw", fmt.pct), {min: 0, max: 1, tick: pctTick, height: 130});
-  const easyPct = (latest(val, "easy_skill") || {}).easy_skill;
-  // win / loss / draw per checkpoint; the easier set only logs win and loss, so its draw is what's left
-  const valRows = val.map(v => Object.assign({}, v, {
-    val_draw_easy: v.val_win_easy != null && v.val_loss_easy != null ? Math.max(0, 1 - v.val_win_easy - v.val_loss_easy) : null}));
-  const wld = (sfx) => [
-    {key: "val_win" + sfx, label: "win", color: "--series-1", fmt: fmt.pct},
-    {key: "val_loss" + sfx, label: "loss", color: "--series-2", fmt: fmt.pct},
-    {key: "val_draw" + sfx, label: "draw (timeout)", short: "draw", color: "--series-3", fmt: fmt.pct}];
-  lineChart($("c-val"), "Full-strength Penta Shot: win / loss / draw", "Per checkpoint, same games every time. The three add up to 100%.", valRows,
-    wld(""), {min: 0, max: 1, tick: pctTick});
-  lineChart($("c-val-easy"), `${easyPct ? Math.round(easyPct * 100) + "%" : "Half"}-skill Penta Shot: win / loss / draw`, "Same checkpoints against weaker Penta bots; shows progress before full strength.", valRows,
-    wld("_easy"), {min: 0, max: 1, tick: pctTick});
   lineChart($("c-return"), "Average episode reward by opponent", "+1 win, −1 loss, −0.5 draw, plus damage dealt minus damage taken and small approach/aim bonuses.", rows,
     grouped(rows, "return", v => fmt.num(v, 2), "reward"));
 
@@ -413,16 +384,16 @@ function render() {
   });
   const lastG = groupRows[groupRows.length - 1] || {};
   for (const [g, label, note] of [
-    ["bullet", "Bullet tanks", "Triplet, Octo, Spread Shot, snipers… the Penta-like matchups."],
+    ["bullet", "Bullet tanks", "Triplet, Octo, Spread Shot, Penta Shot, snipers…"],
     ["ram", "Rammers & smashers", "Booster, Fighter, Spike, Landmine, Auto Smasher. Hard for a Booster; escaping = draw."],
     ["drone", "Drones & traps", "Overlord, Manager, Battleship, trappers…"]]) {
     const w = lastG["win_" + g];
     lineChart($(`g-${g}-chart`), `${label}${w != null ? " · " + fmt.pct(w) + " avg win" : ""}`, note, groupRows,
       [{key: "win_" + g, label: "win rate", color: "--series-1", fmt: fmt.pct}, {key: "skill_" + g, label: "bot skill", color: "--series-2", fmt: fmt.pct}],
       {min: 0, max: 1, tick: pctTick, height: 110});
-    const wins = penta ? penta.win_vs_bot_by_tank : {}, skills = (latest(rows, "bot_skill_by_tank") || {}).bot_skill_by_tank || {};
-    const ids = [...new Set([...Object.keys(wins), ...Object.keys(skills), String(FOCUS_TANK)])].filter(k => groupOf(+k) === g);
-    renderClassBars($(`g-${g}`), penta || Object.keys(skills).length ? ids
+    const wins = byTank ? byTank.win_vs_bot_by_tank : {}, skills = (latest(rows, "bot_skill_by_tank") || {}).bot_skill_by_tank || {};
+    const ids = [...new Set([...Object.keys(wins), ...Object.keys(skills)])].filter(k => groupOf(+k) === g);
+    renderClassBars($(`g-${g}`), byTank || Object.keys(skills).length ? ids
       .map(k => ({id: +k, name: TANKS[k] || "#" + k, v: wins[k] ?? null, skill: skills[k]}))
       .sort((a, b) => (b.v ?? -1) - (a.v ?? -1)) : []);
   }
@@ -432,9 +403,8 @@ function render() {
   if (!items.length) cls.append(el("div", {class: "empty"}, "Not enough games per class yet (needs 5+ each). Fills in as training runs."));
   else {
     for (const it of items) {
-      const row = el("div", {class: "row" + (it.id === FOCUS_TANK ? " focus" : ""), tabindex: 0});
+      const row = el("div", {class: "row", tabindex: 0});
       const name = el("div", {class: "name"}, it.name);
-      if (it.id === FOCUS_TANK) name.append(el("span", {class: "tag"}, " (focus)"));
       const track = el("div", {class: "track"}); const fill = el("div", {class: "fill"}); fill.style.width = ((it.v ?? 0) * 100) + "%"; track.append(fill);
       row.append(name, track, el("div", {class: "val"}, it.v == null ? "no games" : fmt.pct(it.v)));
       const showTip = (x, y) => { tip.replaceChildren(el("div", {class: "t-head"}, it.name), (() => { const r = el("div", {class: "t-row"}); r.append(el("b", {}, it.v == null ? "–" : fmt.pct(it.v)), el("span", {}, it.v == null ? "fewer than 5 recent games" : "win rate")); return r; })(),
