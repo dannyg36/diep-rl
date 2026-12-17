@@ -547,12 +547,12 @@ export class HeadlessEnv {
             inst.slots[0].oppTank = inst.slots[1].player.tank!.currentTank;
             inst.slots[1].oppTank = inst.slots[0].player.tank!.currentTank;
             // rammer bots: re-place them using close_start_ram (the class is only known after spawning)
-            const cr = cfg.close_start_ram, opp = inst.slots[1];
-            if (cr && opp.controller === Controller.Scripted && !opp.ext && (cfg.ram_tank_ids ?? []).includes(inst.slots[0].oppTank)) {
+            const cr = cfg.close_start_ram, ramOpp = inst.slots[1];
+            if (cr && ramOpp.controller === Controller.Scripted && !ramOpp.ext && (cfg.ram_tank_ids ?? []).includes(inst.slots[0].oppTank)) {
                 const range: [number, number] = Math.random() < cr[0] ? [cr[1], cr[2]]
                     : [Math.max(cr[1], cfg.spawn_dist[0]), Math.max(cr[1], cfg.spawn_dist[1])];
                 const [x, y] = this.spawnPoint(game, 1, [inst.slots[0]], range);
-                const t = opp.player.tank!;
+                const t = ramOpp.player.tank!;
                 t.positionData.x = x; t.positionData.y = y;
             }
             if (inst.slots[1].ext) {
