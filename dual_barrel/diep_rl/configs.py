@@ -120,6 +120,10 @@ AGENT = dict(
 # The DUEL and FFA presets above were the Booster's; they become the Dual Barrel's here, so every tool that starts
 # from them (train, scoreboard, evaluate, scripts) plays the Dual Barrel.
 DUEL.update(AGENT)
+# Rammers: close starts at 900-1200 (2-4 volleys of warning) instead of 300-700, and never closer than 900. Point-blank
+# starts against a max-speed rammer left about one volley before contact and taught little. Other classes keep 300-700:
+# that is where a shotgun should win.
+DUEL["close_start_ram"] = [0.4, 900, 1200]
 # No pull toward a preferred distance (approach=0), but a cost for staying out of range: range_cost per second for
 # every 1000 units beyond range_far (both alive). 1200 is the top/bottom edge of its screen, past which the enemy can
 # drop out of view, and where about a third of a volley still lands. Added after dual1 nearly killed bots, then stood

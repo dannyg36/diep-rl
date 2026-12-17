@@ -76,6 +76,9 @@ export interface EnvConfig {
     spawn_dist: [number, number];
     /** Duel, training only: [share, min, max]. That share of games starts the two tanks min..max apart instead of spawn_dist. */
     close_start?: [number, number, number];
+    /** Duel, training only: replaces close_start against scripted rammers (ram_tank_ids), and no rammer starts closer
+     *  than its min. Rammers need a few volleys of warning; point-blank starts against them taught little. */
+    close_start_ram?: [number, number, number];
     opponent_tanks: number[];
     /** Evaluation only: an outside controller plays the opponent (see External.ts). build is in display
      *  order (regen/maxhp/body/bspeed/pen/dmg/reload/move); module/weights are read by the worker. */
@@ -543,6 +546,15 @@ export class HeadlessEnv {
         if (cfg.mode === "duel") {
             inst.slots[0].oppTank = inst.slots[1].player.tank!.currentTank;
             inst.slots[1].oppTank = inst.slots[0].player.tank!.currentTank;
+            // rammer bots: re-place them using close_start_ram (the class is only known after spawning)
+            const cr = cfg.close_start_ram, opp = inst.slots[1];
+            if (cr && opp.controller === Controller.Scripted && !opp.ext && (cfg.ram_tank_ids ?? []).includes(inst.slots[0].oppTank)) {
+                const range: [number, number] = Math.random() < cr[0] ? [cr[1], cr[2]]
+                    : [Math.max(cr[1], cfg.spawn_dist[0]), Math.max(cr[1], cfg.spawn_dist[1])];
+                const [x, y] = this.spawnPoint(game, 1, [inst.slots[0]], range);
+                const t = opp.player.tank!;
+                t.positionData.x = x; t.positionData.y = y;
+            }
             if (inst.slots[1].ext) {
                 inst.slots[0].oppTank = RIVAL_ID;
                 const hp = cfg.external?.hp ?? 1;
@@ -557,7 +569,7 @@ export class HeadlessEnv {
         return inst;
     }
 
-    private spawnPoint(game: GameServer, s: number, others: Slot[]): [number, number] {
+    private spawnPoint(game: GameServer, s: number, others: Slot[], rangeOverride?: [number, number]): [number, number] {
         const a = game.arena.arenaData.values, margin = 300;
         const clampX = (x: number) => Math.max(a.leftX + margin, Math.min(a.rightX - margin, x));
         const clampY = (y: number) => Math.max(a.topY + margin, Math.min(a.bottomY - margin, y));
@@ -565,7 +577,7 @@ export class HeadlessEnv {
             const t = others[0].player.tank;
             const x0 = t.positionData.values.x, y0 = t.positionData.values.y;
             const cs = this.cfg.close_start;
-            const range: [number, number] = cs && Math.random() < cs[0] ? [cs[1], cs[2]] : this.cfg.spawn_dist;
+            const range: [number, number] = rangeOverride ?? (cs && Math.random() < cs[0] ? [cs[1], cs[2]] : this.cfg.spawn_dist);
             for (let i = 0; i < 20; ++i) {
                 const d = randRange(range), ang = Math.random() * Math.PI * 2;
                 const x = clampX(x0 + Math.cos(ang) * d), y = clampY(y0 + Math.sin(ang) * d);
