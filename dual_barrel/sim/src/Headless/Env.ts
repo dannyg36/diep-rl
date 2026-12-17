@@ -42,6 +42,8 @@ export interface RewardConfig {
     /** Duel: cost per second for every 1000 units the agent is beyond range_far while both are alive
      *  (not potential-based: it makes staying far away worse, not just getting there). */
     range_cost?: number;
+    /** Don't charge range_cost against scripted rammers: they come to the agent, and keeping away is the counter. */
+    range_cost_skip_ram?: boolean;
     /** Duel: extra penalty per fraction of its own max HP lost to body collisions (on top of damage_taken). */
     collision?: number;
     /** Duel: at a timeout, also charge this weight x the HP it still has, as if it had died (1.0 with
@@ -412,7 +414,9 @@ export class HeadlessEnv {
             let rew = r.hp_net ? r.damage_dealt * dOpp - r.damage_taken * dMe
                                : r.damage_dealt * Math.max(0, dOpp) - r.damage_taken * Math.max(0, dMe);
             rew += shaping;
-            if (r.range_cost && alive[0] && alive[1])
+            const ramBot = inst.slots[o].controller === Controller.Scripted && !inst.slots[o].ext
+                && (this.cfg.ram_tank_ids ?? []).includes(me.oppTank);
+            if (r.range_cost && alive[0] && alive[1] && !(r.range_cost_skip_ram && ramBot))
                 rew -= r.range_cost * Math.max(0, dist - far) / 1000 * this.cfg.frame_skip / 25;
             if (r.aim_boost && me.lastFire && alive[0] && alive[1] && dist < 2000) {
                 const mt = me.player.tank!.positionData.values, ot = inst.slots[o].player.tank!.positionData.values;

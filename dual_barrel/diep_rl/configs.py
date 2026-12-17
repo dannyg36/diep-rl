@@ -128,7 +128,8 @@ DUEL["close_start_ram"] = [0.4, 900, 1200]
 # every 1000 units beyond range_far (both alive). 1200 is the top/bottom edge of its screen, past which the enemy can
 # drop out of view, and where about a third of a volley still lands. Added after dual1 nearly killed bots, then stood
 # still firing at nothing while they got away. aim_boost paid the Booster for thrusting, so it is off.
-DUEL["reward"] = dict(DUEL["reward"], approach=0.0, range_far=1200, range_cost=0.02, aim_boost=0.0)
+# Not against scripted rammers (range_cost_skip_ram): they come to it, and keeping away from them is the counter.
+DUEL["reward"] = dict(DUEL["reward"], approach=0.0, range_far=1200, range_cost=0.02, range_cost_skip_ram=True, aim_boost=0.0)
 FFA.update(AGENT)
 
 PRESETS = {"duel": DUEL, "ffa": FFA}

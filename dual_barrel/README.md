@@ -37,7 +37,7 @@ python sim/tools/add_shotgun_tanks.py && (cd sim && npx tsup)
 - **Presets** (`diep_rl/configs.py`): `duel` and `ffa` play the Dual Barrel, build `0/0/0/7/7/7/7/5`
   (regen / max HP / body / bullet speed / pen / damage / reload / move). The duel reward has no pull toward a preferred
   distance (`approach` is 0), but costs 0.02 per second for every 1,000 units it stays beyond 1,200 (`range_cost`,
-  `range_far`), and drops the Booster's thrust bonus (`aim_boost`).
+  `range_far`; not against rammers, which come to it anyway), and drops the Booster's thrust bonus (`aim_boost`).
 - **Close starts**: 40% of training games start 300–700 apart, except against rammers, where they start 900–1,200
   apart and never closer than 900 (`close_start_ram`), so it gets a few volleys before contact.
 - New tanks get ids 56 and 57. The observation's one-hot covers ids 0–55, so its own class shows only as "unknown".
