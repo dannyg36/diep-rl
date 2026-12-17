@@ -31,7 +31,7 @@ def rival_patch(model: str) -> tuple[dict, str]:
     order) and sees the same screen frame it gets in its own simulator. model: a name from rikhil/models or a .json."""
     import json
     from pathlib import Path
-    root = Path(__file__).resolve().parents[2] / "rikhil"
+    root = Path(__file__).resolve().parents[3] / "rikhil"   # danny/<project>/diep_rl -> repo root
     mp = Path(model) if model.endswith(".json") else root / "models" / f"{model.lower()}.json"
     if not mp.exists():
         raise SystemExit(f"no model {mp}; run git pull to get the rikhil/ folder")

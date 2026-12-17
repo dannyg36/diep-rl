@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Booster training</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f9f9f9;
+  --surface-1: #ffffff;
+  --text-primary: #191919;
+  --text-secondary: #666666;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --border: rgba(11,11,11,0.10);
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --good: #006c10;
+  --bad: #dc3c3d;
+  --track: #e7e7e7;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05; --good: #53c556; --bad: #eb6263; --track: #303030;
+  }
+}
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --page: #0b0b0b; --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c;
+  --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+  --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05; --good: #53c556; --bad: #eb6263; --track: #303030;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root {
+  min-height: 100vh; background: var(--page); color: var(--text-primary);
+  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; padding: 24px;
+}
+.wrap { max-width: 1200px; margin: 0 auto; }
+header { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; margin-bottom: 16px; }
+h1 { font-size: 20px; margin: 0; font-weight: 600; }
+h2 { font-size: 15px; font-weight: 600; margin: 28px 0 4px; }
+.sub { color: var(--text-secondary); font-size: 13px; margin: 0 0 12px; }
+select, button {
+  font: inherit; color: var(--text-primary); background: var(--surface-1);
+  border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; cursor: pointer;
+}
+.status { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--axis); }
+.dot.live { background: var(--good); }
+.spacer { flex: 1; }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+.progress .row { display: flex; flex-wrap: wrap; gap: 8px 28px; align-items: baseline; margin-bottom: 10px; }
+.progress .big { font-size: 22px; font-weight: 600; }
+.muted { color: var(--text-secondary); }
+.bar { height: 8px; background: var(--track); border-radius: 4px; overflow: hidden; }
+.bar > div { height: 100%; background: var(--series-1); border-radius: 4px; transition: width .4s; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-top: 12px; }
+.tile .label { color: var(--text-secondary); font-size: 13px; }
+.tile .value { font-size: 28px; font-weight: 600; margin: 2px 0; }
+.tile .delta { font-size: 13px; color: var(--text-secondary); }
+.delta.up { color: var(--good); } .delta.down { color: var(--bad); }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; }
+.grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.chart-title { font-weight: 600; font-size: 13px; }
+.chart-note { color: var(--text-secondary); font-size: 12px; margin: 2px 0 6px; min-height: 16px; }
+.legend { display: flex; flex-wrap: wrap; column-gap: 14px; row-gap: 2px; font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px;  white-space: nowrap; }
+.legend i { display: inline-block; width: 14px; height: 2px; border-radius: 1px; }
+svg { display: block; width: 100%; overflow: visible; }
+svg text { font: 11px system-ui, -apple-system, "Segoe UI", sans-serif; fill: var(--text-secondary); font-variant-numeric: tabular-nums; }
+svg .end-label { fill: var(--text-primary); font-weight: 600; }
+.tooltip {
+  position: fixed; pointer-events: none; z-index: 10; display: none;
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px;
+  padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.12); min-width: 140px;
+}
+.tooltip .t-head { color: var(--text-secondary); margin-bottom: 4px; }
+.tooltip .t-row { display: flex; align-items: center; gap: 8px; }
+.tooltip .t-row i { width: 12px; height: 2px; border-radius: 1px; }
+.tooltip .t-row b { font-variant-numeric: tabular-nums; }
+.tooltip .t-row span { color: var(--text-secondary); }
+.classes .row { display: grid; grid-template-columns: 130px 1fr 48px; gap: 8px; align-items: center; padding: 3px 0; border-radius: 6px; }
+.classes .row:hover, .classes .row:focus { background: var(--page); outline: none; }
+.classes .name { text-align: right; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.classes .row.focus .name { color: var(--text-primary); font-weight: 600; }
+.classes .track { height: 14px; position: relative; }
+.classes .fill { height: 14px; background: var(--series-1); border-radius: 0 4px 4px 0; min-width: 2px; }
+.classes .row.focus .fill { box-shadow: 0 0 0 2px var(--surface-1), 0 0 0 3px var(--text-primary); }
+.classes .val { font-variant-numeric: tabular-nums; }
+.tag { font-size: 11px; color: var(--text-secondary); font-weight: 400; }
+.empty { color: var(--text-secondary); padding: 24px 0; text-align: center; }
+table { border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 4px 8px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+th { color: var(--text-secondary); font-weight: 500; }
+.table-wrap { overflow-x: auto; }
+.loading { opacity: .55; transition: opacity .2s; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<div class="wrap" id="app">
+  <header>
+    <h1>Booster training</h1>
+    <select id="run" aria-label="Run"></select>
+    <span class="status"><span class="dot" id="dot"></span><span id="status">connecting…</span></span>
+    <span class="spacer"></span>
+    <button id="tableBtn" aria-pressed="false">Show table</button>
+  </header>
+
+  <div class="card progress">
+    <div class="row">
+      <span class="big" id="pct">–</span>
+      <span class="muted" id="steps">–</span>
+      <span class="muted" id="eta">–</span>
+      <span class="muted" id="speed">–</span>
+    </div>
+    <div class="bar" role="progressbar" aria-label="Training progress"><div id="barfill" style="width:0%"></div></div>
+  </div>
+
+  <div class="tiles" id="tiles"></div>
+
+  <h2>Results</h2>
+  <p class="sub">Rolling averages over the most recent finished games. Every chart below is split by opponent: bullet tanks (incl. auto-turret classes), rammers &amp; smashers, drones &amp; traps, and past copies of itself.</p>
+  <div class="grid2">
+    <div class="card" id="c-win"></div>
+    <div class="card" id="c-return"></div>
+  </div>
+  <div class="grid2" style="margin-top:12px">
+    <div class="card" id="c-loss"></div>
+    <div class="card" id="c-draw"></div>
+  </div>
+
+  <h2>Validation: Penta Shot</h2>
+  <p class="sub">Each saved checkpoint vs Penta Shot bots, the same 200 games every time, no randomization. Run <code>python -m diep_rl.validate runs/&lt;run&gt; --watch</code> to fill this in.</p>
+  <div class="grid2">
+    <div class="card" id="c-val"></div>
+    <div class="card" id="c-val-easy"></div>
+  </div>
+
+  <h2>What it has learned</h2>
+  <p class="sub">How the current policy plays, measured from its own games each update.</p>
+  <p class="sub">Win rate vs bots, split by kind of opponent. Each group's line is the average over its classes (equal weight); bot skill shows how hard those bots currently are.</p>
+  <div class="grid3">
+    <div class="card"><div id="g-bullet-chart"></div><div class="classes" id="g-bullet"></div></div>
+    <div class="card"><div id="g-ram-chart"></div><div class="classes" id="g-ram"></div></div>
+    <div class="card"><div id="g-drone-chart"></div><div class="classes" id="g-drone"></div></div>
+  </div>
+  <div class="grid2" style="margin-top:12px">
+    <div class="card" id="c-aim"></div>
+    <div class="card" id="c-dist"></div>
+  </div>
+  <div class="grid3" style="margin-top:12px">
+    <div class="card" id="c-visible"></div>
+    <div class="card" id="c-fire"></div>
+    <div class="card" id="c-idle"></div>
+    <div class="card" id="c-eplen"></div>
+  </div>
+
+  <h2>Damage by source</h2>
+  <p class="sub">HP per finished game. The goal: kill with bullets from range and never touch the opponent, so collision damage should go to 0.</p>
+  <div class="grid3">
+    <div class="card" id="c-bdealt"></div>
+    <div class="card" id="c-btaken"></div>
+    <div class="card" id="c-ramtaken"></div>
+  </div>
+
+  <h2>Training health</h2>
+  <p class="sub">Entropy should fall slowly, not crash. KL and clip fraction spiking means updates are too big.</p>
+  <div class="grid3">
+    <div class="card" id="c-entropy"></div>
+    <div class="card" id="c-kl"></div>
+    <div class="card" id="c-clip"></div>
+    <div class="card" id="c-vloss"></div>
+    <div class="card" id="c-sps"></div>
+    <div class="card" id="c-pool"></div>
+    <div class="card" id="c-skill"></div>
+  </div>
+
+  <div id="tableSection" hidden>
+    <h2>Latest updates</h2>
+    <div class="card table-wrap"><table id="table"></table>
+    <table id="tableGroups" style="margin-top:16px"></table></div>
+  </div>
+</div>
+<div class="tooltip" id="tip" role="tooltip"></div>
+</div>
+
+<script>
+const TANKS = {0:"Tank",2:"Triplet",5:"Octo Tank",10:"Destroyer",12:"Overlord",14:"Penta Shot",17:"Necromancer",
+  18:"Triple Twin",20:"Gunner",21:"Stalker",22:"Ranger",23:"Booster",24:"Fighter",25:"Hybrid",26:"Manager",
+  28:"Predator",29:"Sprayer",32:"Gunner Trapper",33:"Overtrapper",34:"Mega Trapper",35:"Tri-Trapper",38:"Landmine",
+  39:"Auto Gunner",40:"Auto 5",42:"Spread Shot",43:"Streamliner",48:"Battleship",49:"Annihilator",50:"Auto Smasher",
+  51:"Spike",52:"Factory",54:"Skimmer",55:"Rocketeer"};
+const FOCUS_TANK = 14; // Penta Shot: pinned to a big share of training games
+// opponent groups (match the bots' archetypes in sim/src/Headless/Tanks.ts)
+const GROUP_RAM = new Set([23, 24, 38, 50, 51]);                          // Booster, Fighter, Landmine, Auto Smasher, Spike
+const GROUP_DRONE = new Set([12, 17, 26, 33, 48, 52, 32, 34, 35]);         // drone classes + trappers
+
+const $ = id => document.getElementById(id);
+const tip = $("tip");
+let current = null, data = null, showTable = false;
+
+const fmt = {
+  pct: v => v == null ? "–" : (v * 100).toFixed(0) + "%",
+  num: (v, d = 2) => v == null ? "–" : (+v).toFixed(d),
+  int: v => v == null ? "–" : Math.round(v).toLocaleString(),
+  steps: v => v >= 1e9 ? (v / 1e9).toFixed(2) + "B" : v >= 1e6 ? (v / 1e6).toFixed(1) + "M" : v >= 1e4 ? (v / 1e3).toFixed(0) + "k" : v >= 1e3 ? +(v / 1e3).toFixed(1) + "k" : String(Math.round(v)),
+  dur: s => { if (s == null || !isFinite(s)) return "–"; s = Math.max(0, s);
+    const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+    return h ? `${h}h ${m}m` : m ? `${m}m` : `${Math.round(s)}s`; },
+};
+
+function el(tag, attrs = {}, text) {
+  const ns = ["svg","line","path","text","rect","g"].includes(tag) ? "http://www.w3.org/2000/svg" : null;
+  const e = ns ? document.createElementNS(ns, tag) : document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+/** Line chart: one y-axis, 2px lines, crosshair + tooltip, end labels. series: [{key,label,color,fmt}] */
+function lineChart(container, title, note, rows, series, opts = {}) {
+  container.replaceChildren();
+  container.append(el("div", {class: "chart-title"}, title), el("div", {class: "chart-note"}, note || ""));
+  const pts = series.map(s => rows.filter(r => r[s.key] != null && isFinite(r[s.key])).map(r => [r.steps, +r[s.key]]));
+  if (!pts.some(p => p.length)) { container.append(el("div", {class: "empty"}, "No data yet")); return; }
+  if (series.length > 1) {
+    const lg = el("div", {class: "legend"});
+    series.forEach(s => { const sp = el("span"); const i = el("i"); i.style.background = `var(${s.color})`; sp.append(i, document.createTextNode(s.label)); lg.append(sp); });
+    container.append(lg);
+  }
+  const W = Math.max(260, container.clientWidth - 32), H = opts.height || 150;
+  const m = {l: 40, r: series.length > 1 ? 64 : 12, t: 8, b: 22};
+  const all = pts.flat();
+  const x0 = Math.min(...all.map(p => p[0])), x1 = Math.max(...all.map(p => p[0]));
+  let y0 = opts.min ?? Math.min(...all.map(p => p[1])), y1 = opts.max ?? Math.max(...all.map(p => p[1]));
+  if (opts.zero) y0 = Math.min(0, y0);
+  if (y1 - y0 < 1e-9) { y1 += 1; y0 -= opts.zero ? 0 : 1; }
+  const pad = (y1 - y0) * 0.06; if (opts.min == null) y0 -= opts.zero && y0 === 0 ? 0 : pad; if (opts.max == null) y1 += pad;
+  const X = v => m.l + (x1 === x0 ? 0.5 : (v - x0) / (x1 - x0)) * (W - m.l - m.r);
+  const Y = v => m.t + (1 - (v - y0) / (y1 - y0)) * (H - m.t - m.b);
+  const svg = el("svg", {viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": title});
+  const ticks = niceTicks(y0, y1, 4);
+  for (const t of ticks) {
+    svg.append(el("line", {x1: m.l, x2: W - m.r, y1: Y(t), y2: Y(t), stroke: "var(--grid)", "stroke-width": 1}));
+    svg.append(el("text", {x: m.l - 6, y: Y(t) + 4, "text-anchor": "end"}, (opts.tick || (v => fmtTick(v)))(t)));
+  }
+  svg.append(el("line", {x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b, stroke: "var(--axis)", "stroke-width": 1}));
+  for (const t of niceTicks(x0, x1, 4)) {
+    if (t < x0 || t > x1) continue;
+    svg.append(el("text", {x: X(t), y: H - 6, "text-anchor": "middle"}, fmt.steps(t)));
+  }
+  const ends = [];
+  series.forEach((s, i) => {
+    const p = pts[i]; if (!p.length) return;
+    svg.append(el("path", {d: p.map((q, j) => (j ? "L" : "M") + X(q[0]).toFixed(1) + "," + Y(q[1]).toFixed(1)).join(""),
+      fill: "none", stroke: `var(${s.color})`, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round"}));
+    const last = p[p.length - 1];
+    ends.push({x: X(last[0]) + 6, y: Y(last[1]) + 4, label: s.short || s.label});
+  });
+  if (series.length > 1) {  // spread end labels so they never overlap
+    ends.sort((a, b) => a.y - b.y);
+    for (let k = 1; k < ends.length; ++k) ends[k].y = Math.max(ends[k].y, ends[k - 1].y + 12);
+    const over = ends.length ? ends[ends.length - 1].y - (H - m.b) : 0;
+    if (over > 0) ends.forEach(e => e.y -= over);
+    for (const e of ends) svg.append(el("text", {class: "end-label", x: e.x, y: e.y}, e.label));
+  }
+  const cross = el("line", {y1: m.t, y2: H - m.b, stroke: "var(--axis)", "stroke-width": 1, visibility: "hidden"});
+  svg.append(cross);
+  const hit = el("rect", {x: m.l, y: 0, width: W - m.l - m.r, height: H, fill: "transparent", tabindex: 0});
+  svg.append(hit);
+  const xs = [...new Set(all.map(p => p[0]))].sort((a, b) => a - b);
+  const show = (sx, cx, cy) => {
+    let best = xs[0]; for (const v of xs) if (Math.abs(X(v) - sx) < Math.abs(X(best) - sx)) best = v;
+    cross.setAttribute("x1", X(best)); cross.setAttribute("x2", X(best)); cross.setAttribute("visibility", "visible");
+    tip.replaceChildren(el("div", {class: "t-head"}, fmt.steps(best) + " steps"));
+    series.forEach((s, i) => {
+      const q = pts[i].find(q => q[0] === best); if (!q) return;
+      const row = el("div", {class: "t-row"}); const k = el("i"); k.style.background = `var(${s.color})`;
+      row.append(k, el("b", {}, (s.fmt || fmtTick)(q[1])), el("span", {}, s.label)); tip.append(row);
+    });
+    tip.style.display = "block";
+    const r = tip.getBoundingClientRect();
+    tip.style.left = Math.min(cx + 14, innerWidth - r.width - 8) + "px";
+    tip.style.top = Math.max(8, cy - r.height - 10) + "px";
+  };
+  hit.addEventListener("pointermove", e => { const b = svg.getBoundingClientRect(); show((e.clientX - b.left) * W / b.width, e.clientX, e.clientY); });
+  hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); tip.style.display = "none"; });
+  hit.addEventListener("focus", () => { const b = svg.getBoundingClientRect(); show(X(xs[xs.length - 1]), b.right - 40, b.top + 20); });
+  hit.addEventListener("blur", () => { cross.setAttribute("visibility", "hidden"); tip.style.display = "none"; });
+  container.append(svg);
+}
+
+const OPP_GROUPS = [
+  {g: "bullet", label: "bullet tanks", short: "bullet", color: "--series-1"},
+  {g: "ram", label: "rammers", short: "rammers", color: "--series-2"},
+  {g: "drone", label: "drones & traps", short: "drones", color: "--series-3"},
+  {g: "self", label: "past self", short: "self", color: "--series-4"},
+];
+// One line per opponent group when the run logs them (key@group), else the overall line.
+function grouped(rows, key, fmtFn, fallbackLabel) {
+  const have = OPP_GROUPS.filter(o => rows.some(r => r[`${key}@${o.g}`] != null));
+  if (!have.length) return [{key, label: fallbackLabel || "all opponents", color: "--series-1", fmt: fmtFn}];
+  return have.map(o => ({key: `${key}@${o.g}`, label: o.label, short: o.short, color: o.color, fmt: fmtFn}));
+}
+
+function niceTicks(a, b, n) {
+  const span = b - a; if (span <= 0) return [a];
+  const step0 = span / n, mag = Math.pow(10, Math.floor(Math.log10(step0)));
+  const step = [1, 2, 2.5, 5, 10].map(k => k * mag).find(s => s >= step0) || 10 * mag;
+  const out = []; for (let v = Math.ceil(a / step) * step; v <= b + 1e-9; v += step) out.push(+v.toFixed(10));
+  return out;
+}
+function fmtTick(v) { const a = Math.abs(v); return a >= 1e6 ? (v / 1e6).toFixed(1) + "M" : a >= 1e4 ? (v / 1e3).toFixed(0) + "k" : a >= 100 ? v.toFixed(0) : a >= 1 ? +v.toFixed(2) + "" : +v.toFixed(3) + ""; }
+const pctTick = v => Math.round(v * 100) + "%";
+
+function latest(rows, key) { for (let i = rows.length - 1; i >= 0; --i) if (rows[i][key] != null) return rows[i]; return null; }
+function ago(rows, key, n) { let c = 0; for (let i = rows.length - 1; i >= 0; --i) if (rows[i][key] != null && ++c > n) return rows[i][key]; return null; }
+
+function tile(label, value, deltaText, dir) {
+  const t = el("div", {class: "card tile"});
+  t.append(el("div", {class: "label"}, label), el("div", {class: "value"}, value));
+  const d = el("div", {class: "delta" + (dir ? " " + dir : "")}, deltaText || "");
+  t.append(d); return t;
+}
+
+function render() {
+  if (!data) return;
+  const rows = data.log, cfg = data.config || {}, args = cfg.args || {};
+  const last = rows[rows.length - 1] || {};
+  const total = args.total_steps || 2e8;
+  const frac = Math.min(1, (last.steps || 0) / total);
+  const sps = rows.slice(-10).reduce((s, r) => s + (r.sps || 0), 0) / Math.max(1, Math.min(10, rows.length));
+  $("pct").textContent = (frac * 100).toFixed(1) + "%";
+  $("steps").textContent = `${fmt.steps(last.steps || 0)} / ${fmt.steps(total)} steps`;
+  $("eta").textContent = frac >= 1 ? "finished" : `about ${fmt.dur((total - (last.steps || 0)) / Math.max(1, sps))} left`;
+  $("speed").textContent = `${fmt.int(sps)} steps/s · ${fmt.dur((last.elapsed_min || 0) * 60)} elapsed · update ${last.update ?? "–"}`;
+  $("barfill").style.width = (frac * 100).toFixed(1) + "%";
+
+  // status
+  const age = Date.now() / 1000 - data.mtime;
+  $("dot").className = "dot" + (age < 180 && frac < 1 ? " live" : "");
+  $("status").textContent = frac >= 1 ? "finished" : age < 180 ? `training · updated ${fmt.dur(age)} ago` : `no update for ${fmt.dur(age)}`;
+
+  // tiles
+  const tiles = $("tiles"); tiles.replaceChildren();
+  const tileFor = (label, key, f, goodUp = true) => {
+    const r = latest(rows, key); const v = r ? r[key] : null; const prev = ago(rows, key, 20);
+    let txt = "", dir = "";
+    if (v != null && prev != null) {
+      const d = v - prev, up = d > 0;
+      txt = `${up ? "▲" : d < 0 ? "▼" : "■"} ${f === fmt.pct ? Math.abs(d * 100).toFixed(1) + " pts" : Math.abs(d).toFixed(2)} vs 20 updates ago`;
+      if (Math.abs(d) > 1e-9) dir = (up === goodUp) ? "up" : "down";
+    }
+    tiles.append(tile(label, f(v), txt, dir));
+  };
+  tileFor("Win rate vs bots", "win_bot", fmt.pct);
+  { const r = latest(rows, "bot_skill"); if (r) tiles.lastChild.querySelector(".delta").textContent += ` · bot skill ${fmt.pct(r.bot_skill)}`; }
+  tileFor("Win rate vs its past self", "win_self", fmt.pct);
+  const penta = latest(rows, "win_vs_bot_by_tank");
+  const val = data.val || [];
+  const vl = val[val.length - 1], vp = val[val.length - 2];
+  let vtxt = vl ? `update ${vl.update}` : "not run yet", vdir = "";
+  if (vl && vp) { const d = vl.val_win - vp.val_win; vtxt = `${d > 0 ? "▲" : d < 0 ? "▼" : "■"} ${Math.abs(d * 100).toFixed(1)} pts vs previous checkpoint`; vdir = d > 0 ? "up" : d < 0 ? "down" : ""; }
+  if (vl && vl.leaked && vl.leaked.length) { vtxt = "not clean: trained on held-out class"; vdir = "down"; }
+  if (vl && vl.val_loss != null) vtxt = `loss ${fmt.pct(vl.val_loss)} · draw ${fmt.pct(vl.val_draw ?? Math.max(0, 1 - vl.val_win - vl.val_loss))}` + (vtxt ? ` · ${vtxt}` : "");
+  tiles.append(tile("Validation: win rate vs Penta Shot", vl ? fmt.pct(vl.val_win) : "–", vtxt, vdir));
+  tileFor("Average episode reward", "return", v => fmt.num(v, 2));
+
+  const w = $("c-win");
+  const hasGroups = rows.some(r => r["win@ram"] != null);
+  lineChart(w, "Win rate by opponent", "Share of finished 1v1s won, last 500 games per opponent group.", rows,
+    hasGroups ? grouped(rows, "win", fmt.pct)
+      : [{key: "win_bot", label: "vs bots", color: "--series-1", fmt: fmt.pct}, {key: "win_self", label: "vs past self", color: "--series-2", fmt: fmt.pct}],
+    {min: 0, max: 1, tick: pctTick});
+  lineChart($("c-loss"), "Loss rate by opponent", "Share of finished 1v1s where the agent died.", rows,
+    hasGroups ? grouped(rows, "loss", fmt.pct) : [{key: "loss_bot", label: "vs bots", color: "--series-1", fmt: fmt.pct}, {key: "loss_self", label: "vs past self", color: "--series-2", fmt: fmt.pct}],
+    {min: 0, max: 1, tick: pctTick, height: 130});
+  lineChart($("c-draw"), "Timeout draws by opponent", "Share of finished 1v1s that ran out the 90 s clock.", rows,
+    grouped(rows, "draw", fmt.pct), {min: 0, max: 1, tick: pctTick, height: 130});
+  const easyPct = (latest(val, "easy_skill") || {}).easy_skill;
+  // win / loss / draw per checkpoint; the easier set only logs win and loss, so its draw is what's left
+  const valRows = val.map(v => Object.assign({}, v, {
+    val_draw_easy: v.val_win_easy != null && v.val_loss_easy != null ? Math.max(0, 1 - v.val_win_easy - v.val_loss_easy) : null}));
+  const wld = (sfx) => [
+    {key: "val_win" + sfx, label: "win", color: "--series-1", fmt: fmt.pct},
+    {key: "val_loss" + sfx, label: "loss", color: "--series-2", fmt: fmt.pct},
+    {key: "val_draw" + sfx, label: "draw (timeout)", short: "draw", color: "--series-3", fmt: fmt.pct}];
+  lineChart($("c-val"), "Full-strength Penta Shot: win / loss / draw", "Per checkpoint, same games every time. The three add up to 100%.", valRows,
+    wld(""), {min: 0, max: 1, tick: pctTick});
+  lineChart($("c-val-easy"), `${easyPct ? Math.round(easyPct * 100) + "%" : "Half"}-skill Penta Shot: win / loss / draw`, "Same checkpoints against weaker Penta bots; shows progress before full strength.", valRows,
+    wld("_easy"), {min: 0, max: 1, tick: pctTick});
+  lineChart($("c-return"), "Average episode reward by opponent", "+1 win, −1 loss, −0.5 draw, plus damage dealt minus damage taken and small approach/aim bonuses.", rows,
+    grouped(rows, "return", v => fmt.num(v, 2), "reward"));
+
+  // per-class results, split into groups
+  const groupOf = id => GROUP_RAM.has(id) ? "ram" : GROUP_DRONE.has(id) ? "drone" : "bullet";
+  const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+  const groupRows = rows.filter(r => r.win_vs_bot_by_tank).map(r => {
+    const out = {steps: r.steps};
+    for (const g of ["bullet", "ram", "drone"]) {
+      out["win_" + g] = avg(Object.entries(r.win_vs_bot_by_tank).filter(([k]) => groupOf(+k) === g).map(([, v]) => v));
+      if (r.bot_skill_by_tank) out["skill_" + g] = avg(Object.entries(r.bot_skill_by_tank).filter(([k]) => groupOf(+k) === g).map(([, v]) => v));
+    }
+    return out;
+  });
+  const lastG = groupRows[groupRows.length - 1] || {};
+  for (const [g, label, note] of [
+    ["bullet", "Bullet tanks", "Triplet, Octo, Spread Shot, snipers… the Penta-like matchups."],
+    ["ram", "Rammers & smashers", "Booster, Fighter, Spike, Landmine, Auto Smasher. Hard for a Booster; escaping = draw."],
+    ["drone", "Drones & traps", "Overlord, Manager, Battleship, trappers…"]]) {
+    const w = lastG["win_" + g];
+    lineChart($(`g-${g}-chart`), `${label}${w != null ? " · " + fmt.pct(w) + " avg win" : ""}`, note, groupRows,
+      [{key: "win_" + g, label: "win rate", color: "--series-1", fmt: fmt.pct}, {key: "skill_" + g, label: "bot skill", color: "--series-2", fmt: fmt.pct}],
+      {min: 0, max: 1, tick: pctTick, height: 110});
+    const wins = penta ? penta.win_vs_bot_by_tank : {}, skills = (latest(rows, "bot_skill_by_tank") || {}).bot_skill_by_tank || {};
+    const ids = [...new Set([...Object.keys(wins), ...Object.keys(skills), String(FOCUS_TANK)])].filter(k => groupOf(+k) === g);
+    renderClassBars($(`g-${g}`), penta || Object.keys(skills).length ? ids
+      .map(k => ({id: +k, name: TANKS[k] || "#" + k, v: wins[k] ?? null, skill: skills[k]}))
+      .sort((a, b) => (b.v ?? -1) - (a.v ?? -1)) : []);
+  }
+
+  function renderClassBars(cls, items) {
+  cls.replaceChildren();
+  if (!items.length) cls.append(el("div", {class: "empty"}, "Not enough games per class yet (needs 5+ each). Fills in as training runs."));
+  else {
+    for (const it of items) {
+      const row = el("div", {class: "row" + (it.id === FOCUS_TANK ? " focus" : ""), tabindex: 0});
+      const name = el("div", {class: "name"}, it.name);
+      if (it.id === FOCUS_TANK) name.append(el("span", {class: "tag"}, " (focus)"));
+      const track = el("div", {class: "track"}); const fill = el("div", {class: "fill"}); fill.style.width = ((it.v ?? 0) * 100) + "%"; track.append(fill);
+      row.append(name, track, el("div", {class: "val"}, it.v == null ? "no games" : fmt.pct(it.v)));
+      const showTip = (x, y) => { tip.replaceChildren(el("div", {class: "t-head"}, it.name), (() => { const r = el("div", {class: "t-row"}); r.append(el("b", {}, it.v == null ? "–" : fmt.pct(it.v)), el("span", {}, it.v == null ? "fewer than 5 recent games" : "win rate")); return r; })(),
+          ...(it.skill != null ? [(() => { const r = el("div", {class: "t-row"}); r.append(el("b", {}, fmt.pct(it.skill)), el("span", {}, "bot skill")); return r; })()] : []));
+        tip.style.display = "block"; tip.style.left = Math.min(x + 14, innerWidth - 180) + "px"; tip.style.top = (y - 50) + "px"; };
+      row.addEventListener("pointermove", e => showTip(e.clientX, e.clientY));
+      row.addEventListener("pointerleave", () => tip.style.display = "none");
+      row.addEventListener("focus", () => { const b = row.getBoundingClientRect(); showTip(b.right - 120, b.top + 10); });
+      row.addEventListener("blur", () => tip.style.display = "none");
+      cls.append(row);
+    }
+  }
+  }
+
+  lineChart($("c-aim"), "Aim error toward the enemy", "Angle between where it points and the nearest enemy. Lower = shooting at them.", rows,
+    grouped(rows, "b_aim_error_deg", v => v.toFixed(0) + "°", "degrees"), {zero: true, tick: v => v.toFixed(0) + "°", height: 130});
+  lineChart($("c-dist"), "Fighting distance", "Average distance to the nearest enemy when one is on screen.", rows,
+    grouped(rows, "b_enemy_dist", v => v.toFixed(0), "units"), {zero: true, height: 110});
+  lineChart($("c-visible"), "Enemy on screen", "Share of time an enemy tank is visible.", rows,
+    grouped(rows, "b_enemy_visible", fmt.pct, "visible"), {min: 0, max: 1, tick: pctTick, height: 110});
+  lineChart($("c-fire"), "Firing", "Share of time holding fire (for a Booster, firing also thrusts it toward where it aims).", rows,
+    grouped(rows, "b_fire_rate", fmt.pct, "firing"), {min: 0, max: 1, tick: pctTick, height: 110});
+  lineChart($("c-idle"), "Standing still", "Share of time with no movement key held.", rows,
+    grouped(rows, "b_idle_rate", fmt.pct, "idle"), {min: 0, max: 1, tick: pctTick, height: 110});
+  lineChart($("c-eplen"), "Game length", "Seconds per finished 1v1 (90 s = timeout draw).", rows,
+    grouped(rows, "ep_len_s", v => v.toFixed(1) + " s", "seconds"), {zero: true, height: 110});
+
+  const hp = v => v.toFixed(0) + " HP";
+  lineChart($("c-bdealt"), "Bullet damage dealt", "HP its bullets took off the opponent per game. Higher is better.", rows, grouped(rows, "bullet_dealt", hp, "dealt"), {zero: true, height: 130});
+  lineChart($("c-btaken"), "Bullet damage taken", "HP it lost to the opponent's bullets per game.", rows, grouped(rows, "bullet_taken", hp, "taken"), {zero: true, height: 130});
+  lineChart($("c-ramtaken"), "Collision damage taken", "HP it lost to body collisions per game. Should fall toward 0.", rows, grouped(rows, "ram_taken", hp, "taken"), {zero: true, height: 130});
+
+  lineChart($("c-entropy"), "Policy entropy", "Randomness of its choices.", rows, [{key: "entropy", label: "entropy", color: "--series-1"}], {zero: true, height: 110});
+  lineChart($("c-kl"), "Approx. KL per update", "Healthy below ~0.03.", rows, [{key: "kl", label: "KL", color: "--series-1"}], {zero: true, height: 110});
+  lineChart($("c-clip"), "Clip fraction", "Healthy around 0.05–0.25.", rows, [{key: "clipfrac", label: "clip", color: "--series-1", fmt: fmt.pct}], {min: 0, tick: pctTick, height: 110});
+  lineChart($("c-vloss"), "Value loss", "How well it predicts its own outcomes.", rows, [{key: "loss_v", label: "value loss", color: "--series-1"}], {zero: true, height: 110});
+  lineChart($("c-sps"), "Speed", "Learner steps per second.", rows, [{key: "sps", label: "steps/s", color: "--series-1", fmt: fmt.int}], {zero: true, height: 110});
+  lineChart($("c-pool"), "Opponent pool", "Saved past versions it trains against.", rows, [{key: "pool", label: "snapshots", color: "--series-1", fmt: fmt.int}], {zero: true, height: 110});
+
+  lineChart($("c-skill"), "Bot difficulty (curriculum)", "Average top skill across bot classes. Each class rises when it wins >55% against that class; 100% = full strength.", rows,
+    [{key: "bot_skill", label: "skill", color: "--series-1", fmt: fmt.pct}], {min: 0, max: 1, tick: pctTick, height: 110});
+
+  // table view
+  $("tableSection").hidden = !showTable;
+  if (showTable) {
+    const cols = ["update","steps","win_bot","win_self","return","ep_len_s","b_aim_error_deg","b_enemy_dist","b_fire_rate","bullet_dealt","bullet_taken","ram_taken","entropy","kl","clipfrac","sps"];
+    const t = $("table"); t.replaceChildren();
+    const hr = el("tr"); cols.forEach(c => hr.append(el("th", {}, c))); t.append(hr);
+    rows.slice(-25).reverse().forEach(r => { const tr = el("tr"); cols.forEach(c => tr.append(el("td", {}, r[c] == null ? "–" : (c === "steps" ? fmt.steps(r[c]) : String(r[c]))))); t.append(tr); });
+  }
+  // per-opponent table: latest value of every split stat
+  if (showTable) {
+    const last = rows[rows.length - 1] || {};
+    const stats = [...new Set(Object.keys(last).filter(k => k.includes("@")).map(k => k.split("@")[0]))].sort();
+    const t2 = $("tableGroups"); t2.replaceChildren();
+    if (stats.length) {
+      const hr = el("tr"); hr.append(el("th", {}, "latest, by opponent")); OPP_GROUPS.forEach(o => hr.append(el("th", {}, o.label))); t2.append(hr);
+      for (const k of stats) {
+        const tr = el("tr"); tr.append(el("td", {}, k));
+        OPP_GROUPS.forEach(o => { const v = last[`${k}@${o.g}`]; tr.append(el("td", {}, v == null ? "–" : String(+(+v).toFixed(3)))); });
+        t2.append(tr);
+      }
+    }
+  }
+}
+
+async function loadRuns() {
+  const runs = await (await fetch("api/runs")).json();
+  const sel = $("run"), prev = sel.value; sel.replaceChildren();
+  runs.forEach(r => sel.append(el("option", {value: r.name}, r.name)));
+  if (!runs.length) { $("status").textContent = "no runs found in runs/"; return; }
+  sel.value = runs.some(r => r.name === prev) ? prev : runs[0].name;
+  current = sel.value;
+}
+async function refresh() {
+  if (!current) await loadRuns();
+  if (!current) return;
+  const app = $("app"); app.classList.add("loading");
+  try {
+    const res = await fetch("api/run?name=" + encodeURIComponent(current));
+    if (res.ok) { data = await res.json(); render(); }
+  } catch (e) { $("status").textContent = "dashboard server unreachable"; $("dot").className = "dot"; }
+  app.classList.remove("loading");
+}
+$("run").addEventListener("change", e => { current = e.target.value; refresh(); });
+$("tableBtn").addEventListener("click", () => { showTable = !showTable; $("tableBtn").textContent = showTable ? "Hide table" : "Show table"; $("tableBtn").setAttribute("aria-pressed", showTable); render(); });
+addEventListener("resize", () => { clearTimeout(window._rz); window._rz = setTimeout(render, 150); });
+loadRuns().then(refresh);
+setInterval(refresh, 10000);
+setInterval(loadRuns, 60000);
+</script>
+</body>
+</html>
