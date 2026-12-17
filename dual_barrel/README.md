@@ -40,6 +40,7 @@ python sim/tools/add_shotgun_tanks.py && (cd sim && npx tsup)
   `range_far`; not against rammers, which come to it anyway), and drops the Booster's thrust bonus (`aim_boost`).
   Getting hit costs 1.5 per health bar, as much as hitting pays (`damage_taken`; the Booster's was 1.0), and each
   dodged bullet pays 0.02, up to 0.5 a game (`dodge`): a bullet that was on course to hit it and went past.
+  Against rammers it pays 0.02 per second for every 100 units it is closer than 800 (`ram_near_cost`).
 - **Close starts**: 40% of training games start 300–700 apart, except against rammers, where they start 900–1,200
   apart and never closer than 900 (`close_start_ram`), so it gets a few volleys before contact.
 - **Opponents**: 80% scripted bots, 20% past copies of itself (`p_scripted=0.8`).

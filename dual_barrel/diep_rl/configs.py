@@ -137,7 +137,10 @@ DUEL["p_scripted"] = 0.8
 # dodge: +0.02 per enemy bullet that was on course to hit it and went past (at most 0.5 per game). Script searches
 # against 10 classes all said the same: the scripts that dodge win, the same scripts without dodging lose.
 DUEL["reward"] = dict(DUEL["reward"], approach=0.0, range_far=1200, range_cost=0.02, range_cost_skip_ram=True,
-                      aim_boost=0.0, damage_taken=1.5, draw_hp=1.5, dodge=0.02, dodge_cap=0.5, dodge_ticks=15)
+                      aim_boost=0.0, damage_taken=1.5, draw_hp=1.5, dodge=0.02, dodge_cap=0.5, dodge_ticks=15,
+                      ram_near=800, ram_near_cost=0.02)
+# ram_near: against scripted rammers, -0.02 per second for every 100 units closer than 800 (0.1/s at 300 apart). Shooting
+# paid at once and getting rammed cost only at contact, so it stood and traded with Spike instead of keeping away.
 FFA.update(AGENT)
 
 PRESETS = {"duel": DUEL, "ffa": FFA}

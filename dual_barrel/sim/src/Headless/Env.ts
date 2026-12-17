@@ -46,6 +46,10 @@ export interface RewardConfig {
     range_cost?: number;
     /** Don't charge range_cost against scripted rammers: they come to the agent, and keeping away is the counter. */
     range_cost_skip_ram?: boolean;
+    /** Duel: against a scripted rammer, cost per second for every 100 units it is closer than ram_near
+     *  (centre to centre). A steady push to keep away well before contact, instead of one lump at contact. */
+    ram_near_cost?: number;
+    ram_near?: number;
     /** Duel: reward per dodged shot. A dodge = an enemy bullet (not a drone or trap) that, at the agent's current
      *  motion, would have hit within dodge_ticks, then went past without touching it, while the agent took no bullet
      *  damage in between. Shots that disappear (shot down, hit a shape, expired) earn nothing. */
@@ -433,6 +437,8 @@ export class HeadlessEnv {
             if (r.range_cost && alive[0] && alive[1] && !(r.range_cost_skip_ram && ramBot))
                 rew -= r.range_cost * Math.max(0, dist - far) / 1000 * this.cfg.frame_skip / 25;
             if (r.dodge && me.controller === Controller.Policy && alive[0] && alive[1]) rew += this.dodgeReward(inst.game, me, r);
+            if (r.ram_near_cost && ramBot && alive[0] && alive[1])
+                rew -= r.ram_near_cost * Math.max(0, (r.ram_near ?? 800) - dist) / 100 * this.cfg.frame_skip / 25;
             if (r.aim_boost && me.lastFire && alive[0] && alive[1] && dist < 2000) {
                 const mt = me.player.tank!.positionData.values, ot = inst.slots[o].player.tank!.positionData.values;
                 const dx = ot.x - mt.x, dy = ot.y - mt.y, n = Math.hypot(dx, dy) || 1;
