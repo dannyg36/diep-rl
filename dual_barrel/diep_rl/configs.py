@@ -132,7 +132,12 @@ DUEL["p_scripted"] = 0.8
 # drop out of view, and where about a third of a volley still lands. Added after dual1 nearly killed bots, then stood
 # still firing at nothing while they got away. aim_boost paid the Booster for thrusting, so it is off.
 # Not against scripted rammers (range_cost_skip_ram): they come to it, and keeping away from them is the counter.
-DUEL["reward"] = dict(DUEL["reward"], approach=0.0, range_far=1200, range_cost=0.02, range_cost_skip_ram=True, aim_boost=0.0)
+# Getting hit costs as much as hitting pays (damage_taken 1.5, was 1.0): with 138 HP, trading hits loses. draw_hp
+# follows it, so a timeout still scores exactly like dying where it stands.
+# dodge: +0.02 per enemy bullet that was on course to hit it and went past (at most 0.5 per game). Script searches
+# against 10 classes all said the same: the scripts that dodge win, the same scripts without dodging lose.
+DUEL["reward"] = dict(DUEL["reward"], approach=0.0, range_far=1200, range_cost=0.02, range_cost_skip_ram=True,
+                      aim_boost=0.0, damage_taken=1.5, draw_hp=1.5, dodge=0.02, dodge_cap=0.5, dodge_ticks=15)
 FFA.update(AGENT)
 
 PRESETS = {"duel": DUEL, "ffa": FFA}

@@ -21,6 +21,8 @@ import {
 } from "./Tanks";
 import { OBS_DIM, ObsNoise, WorldSnapshot, maskedClassIds, snapshotWorld, writeObservation } from "./Observation";
 import { ShotHooks } from "./ShotHooks";
+import Drone from "../Entity/Tank/Projectile/Drone";
+import Trap from "../Entity/Tank/Projectile/Trap";
 
 export interface RewardConfig {
     win: number;
@@ -44,6 +46,14 @@ export interface RewardConfig {
     range_cost?: number;
     /** Don't charge range_cost against scripted rammers: they come to the agent, and keeping away is the counter. */
     range_cost_skip_ram?: boolean;
+    /** Duel: reward per dodged shot. A dodge = an enemy bullet (not a drone or trap) that, at the agent's current
+     *  motion, would have hit within dodge_ticks, then went past without touching it, while the agent took no bullet
+     *  damage in between. Shots that disappear (shot down, hit a shape, expired) earn nothing. */
+    dodge?: number;
+    /** Most dodge reward one game can pay (stops it farming near-misses). */
+    dodge_cap?: number;
+    /** Only shots this close in time count as threats (ticks). */
+    dodge_ticks?: number;
     /** Duel: extra penalty per fraction of its own max HP lost to body collisions (on top of damage_taken). */
     collision?: number;
     /** Duel: at a timeout, also charge this weight x the HP it still has, as if it had died (1.0 with
@@ -190,6 +200,10 @@ interface Slot {
     oppTank: number;
     /** Front-gun shots this episode by distance band (SHOT_BINS): [fired, hit] pairs. */
     shots: number[];
+    /** Enemy shots that were about to hit (dodge reward): shot -> its bullet damage taken when it became a threat. */
+    threats: Map<object, number>;
+    /** Dodge reward paid so far this game. */
+    dodgePaid: number;
 }
 
 interface GameInstance {
@@ -418,6 +432,7 @@ export class HeadlessEnv {
                 && (this.cfg.ram_tank_ids ?? []).includes(me.oppTank);
             if (r.range_cost && alive[0] && alive[1] && !(r.range_cost_skip_ram && ramBot))
                 rew -= r.range_cost * Math.max(0, dist - far) / 1000 * this.cfg.frame_skip / 25;
+            if (r.dodge && me.controller === Controller.Policy && alive[0] && alive[1]) rew += this.dodgeReward(inst.game, me, r);
             if (r.aim_boost && me.lastFire && alive[0] && alive[1] && dist < 2000) {
                 const mt = me.player.tank!.positionData.values, ot = inst.slots[o].player.tank!.positionData.values;
                 const dx = ot.x - mt.x, dy = ot.y - mt.y, n = Math.hypot(dx, dy) || 1;
@@ -450,6 +465,42 @@ export class HeadlessEnv {
             inst.game.dispose();
             this.games[gi] = this.newGame();
         }
+    }
+
+    /** Dodge reward for one slot this step (see RewardConfig.dodge). */
+    private dodgeReward(game: GameServer, me: Slot, r: RewardConfig): number {
+        const t = me.player.tank;
+        if (!t) return 0;
+        const team = t.relationsData.values.team;
+        const px = t.positionData.values.x, py = t.positionData.values.y, vx = t.velocity.x, vy = t.velocity.y;
+        const mySize = t.physicsData.values.size;
+        const taken = me.player.damageTaken.bullet;
+        const horizon = r.dodge_ticks ?? 15;
+        const seen = new Set<object>();
+        let dodged = 0;
+        for (const p of snapshotWorld(game).projectiles) {
+            if (p.relationsData.values.team === team || p instanceof Drone || p instanceof Trap) continue;
+            seen.add(p);
+            const dx = p.positionData.values.x - px, dy = p.positionData.values.y - py;
+            const rvx = p.velocity.x - vx, rvy = p.velocity.y - vy;
+            const touch = mySize + p.physicsData.values.size;
+            const before = me.threats.get(p);
+            if (before !== undefined) {
+                if (Math.hypot(dx, dy) < touch || taken > before) me.threats.delete(p);      // touched us, or we got hit meanwhile
+                else if (dx * rvx + dy * rvy > 0) { me.threats.delete(p); dodged += 1; }   // moving away: it went past
+                continue;
+            }
+            const vv = rvx * rvx + rvy * rvy;
+            if (vv < 1e-6) continue;
+            const tca = -(dx * rvx + dy * rvy) / vv;
+            if (tca <= 0 || tca > horizon) continue;
+            if (Math.hypot(dx + rvx * tca, dy + rvy * tca) < touch) me.threats.set(p, taken);  // on course to hit us
+        }
+        for (const p of [...me.threats.keys()]) if (!seen.has(p)) me.threats.delete(p);     // gone: no credit
+        if (!dodged) return 0;
+        const pay = Math.min(dodged * (r.dodge ?? 0), Math.max(0, (r.dodge_cap ?? Infinity) - me.dodgePaid));
+        me.dodgePaid += pay;
+        return pay;
     }
 
     private evalFFA(gi: number, inst: GameInstance, timeout: boolean) {
@@ -652,6 +703,7 @@ export class HeadlessEnv {
             prevHp: player.healthFrac(), prevOppHp: 1, prevScore: player.score, prevKills: 0, prevRam: 0, prevMaxHp: 1,
             oppTank: -1,
             shots: new Array(10).fill(0),
+            threats: new Map(), dodgePaid: 0,
         };
     }
 

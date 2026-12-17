@@ -38,6 +38,8 @@ python sim/tools/add_shotgun_tanks.py && (cd sim && npx tsup)
   (regen / max HP / body / bullet speed / pen / damage / reload / move). The duel reward has no pull toward a preferred
   distance (`approach` is 0), but costs 0.02 per second for every 1,000 units it stays beyond 1,200 (`range_cost`,
   `range_far`; not against rammers, which come to it anyway), and drops the Booster's thrust bonus (`aim_boost`).
+  Getting hit costs 1.5 per health bar, as much as hitting pays (`damage_taken`; the Booster's was 1.0), and each
+  dodged bullet pays 0.02, up to 0.5 a game (`dodge`): a bullet that was on course to hit it and went past.
 - **Close starts**: 40% of training games start 300–700 apart, except against rammers, where they start 900–1,200
   apart and never closer than 900 (`close_start_ram`), so it gets a few volleys before contact.
 - **Opponents**: 80% scripted bots, 20% past copies of itself (`p_scripted=0.8`).
