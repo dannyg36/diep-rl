@@ -86,12 +86,12 @@ svg .end-label { fill: var(--text-primary); font-weight: 600; }
 .tooltip .t-row i { width: 12px; height: 2px; border-radius: 1px; }
 .tooltip .t-row b { font-variant-numeric: tabular-nums; }
 .tooltip .t-row span { color: var(--text-secondary); }
-.classes .row { display: grid; grid-template-columns: 130px 1fr 48px; gap: 8px; align-items: center; padding: 3px 0; border-radius: 6px; }
+.classes .row { display: grid; grid-template-columns: 130px 1fr auto; gap: 8px; align-items: center; padding: 3px 0; border-radius: 6px; }
 .classes .row:hover, .classes .row:focus { background: var(--page); outline: none; }
 .classes .name { text-align: right; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .classes .track { height: 14px; position: relative; }
 .classes .fill { height: 14px; background: var(--series-1); border-radius: 0 4px 4px 0; min-width: 2px; }
-.classes .val { font-variant-numeric: tabular-nums; }
+.classes .val { font-variant-numeric: tabular-nums; min-width: 48px; text-align: right; white-space: nowrap; }
 .tag { font-size: 11px; color: var(--text-secondary); font-weight: 400; }
 .empty { color: var(--text-secondary); padding: 24px 0; text-align: center; }
 table { border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -140,6 +140,7 @@ th { color: var(--text-secondary); font-weight: 500; }
   <div class="grid2">
     <div class="card" id="c-style"></div>
     <div class="card" id="c-screen"></div>
+    <div class="card" id="c-build"></div>
   </div>
 
   <h2>What it has learned</h2>
@@ -385,6 +386,10 @@ function render() {
     [{key: "win@screen", label: "hides behind drones", short: "hiding", color: "--series-2", fmt: fmt.pct},
      {key: "win@noscreen", label: "strafes as usual", short: "strafing", color: "--series-1", fmt: fmt.pct}],
     {min: 0, max: 1, tick: pctTick});
+  lineChart($("c-build"), "Win rate vs bots, by build", "Slow = the class's usual build (bullet stats); fast = the glass-cannon build. Rammers have only one and aren't counted.", rows,
+    [{key: "win@slow", label: "slow build", short: "slow", color: "--series-1", fmt: fmt.pct},
+     {key: "win@fast", label: "fast build", short: "fast", color: "--series-2", fmt: fmt.pct}],
+    {min: 0, max: 1, tick: pctTick});
   lineChart($("c-return"), "Average episode reward by opponent", "+1 win, −1 loss, −0.5 draw, plus damage dealt minus damage taken and small approach/aim bonuses.", rows,
     grouped(rows, "return", v => fmt.num(v, 2), "reward"));
 
@@ -409,9 +414,10 @@ function render() {
       [{key: "win_" + g, label: "win rate", color: "--series-1", fmt: fmt.pct}, {key: "skill_" + g, label: "bot skill", color: "--series-2", fmt: fmt.pct}],
       {min: 0, max: 1, tick: pctTick, height: 110});
     const wins = byTank ? byTank.win_vs_bot_by_tank : {}, skills = (latest(rows, "bot_skill_by_tank") || {}).bot_skill_by_tank || {};
+    const builds = (latest(rows, "win_vs_bot_by_tank_build") || {}).win_vs_bot_by_tank_build || {};
     const ids = [...new Set([...Object.keys(wins), ...Object.keys(skills)])].filter(k => groupOf(+k) === g);
     renderClassBars($(`g-${g}`), byTank || Object.keys(skills).length ? ids
-      .map(k => ({id: +k, name: TANKS[k] || "#" + k, v: wins[k] ?? null, skill: skills[k]}))
+      .map(k => ({id: +k, name: TANKS[k] || "#" + k, v: wins[k] ?? null, skill: skills[k], slow: builds[k + ":slow"], fast: builds[k + ":fast"]}))
       .sort((a, b) => (b.v ?? -1) - (a.v ?? -1)) : []);
   }
 
@@ -423,8 +429,12 @@ function render() {
       const row = el("div", {class: "row", tabindex: 0});
       const name = el("div", {class: "name"}, it.name);
       const track = el("div", {class: "track"}); const fill = el("div", {class: "fill"}); fill.style.width = ((it.v ?? 0) * 100) + "%"; track.append(fill);
-      row.append(name, track, el("div", {class: "val"}, it.v == null ? "no games" : fmt.pct(it.v)));
+      const split = it.slow != null || it.fast != null
+        ? ` · ${it.slow != null ? fmt.pct(it.slow) : "–"} / ${it.fast != null ? fmt.pct(it.fast) : "–"}` : "";
+      row.append(name, track, el("div", {class: "val"}, (it.v == null ? "no games" : fmt.pct(it.v)) + split));
       const showTip = (x, y) => { tip.replaceChildren(el("div", {class: "t-head"}, it.name), (() => { const r = el("div", {class: "t-row"}); r.append(el("b", {}, it.v == null ? "–" : fmt.pct(it.v)), el("span", {}, it.v == null ? "fewer than 5 recent games" : "win rate")); return r; })(),
+          ...(it.slow != null ? [(() => { const r = el("div", {class: "t-row"}); r.append(el("b", {}, fmt.pct(it.slow)), el("span", {}, "vs slow build")); return r; })()] : []),
+          ...(it.fast != null ? [(() => { const r = el("div", {class: "t-row"}); r.append(el("b", {}, fmt.pct(it.fast)), el("span", {}, "vs fast build")); return r; })()] : []),
           ...(it.skill != null ? [(() => { const r = el("div", {class: "t-row"}); r.append(el("b", {}, fmt.pct(it.skill)), el("span", {}, "bot skill")); return r; })()] : []));
         tip.style.display = "block"; tip.style.left = Math.min(x + 14, innerWidth - 180) + "px"; tip.style.top = (y - 50) + "px"; };
       row.addEventListener("pointermove", e => showTip(e.clientX, e.clientY));

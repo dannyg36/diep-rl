@@ -249,6 +249,7 @@ def main():
     cur_teach = np.full(NL, -1, np.int64)  # ...and the teacher's strategy for that matchup (-1 = not coached)
     cur_script = np.full(NL, -1, np.int64)  # ...and the --script-teach row for it (-1 = none)
     by_tank = defaultdict(lambda: deque(maxlen=100))
+    by_tank_build = defaultdict(lambda: deque(maxlen=100))   # "class:slow" / "class:fast" -> recent wins (dashboard only)
 
     # bot-difficulty curriculum (duel), per opponent class: each class has its own top skill, raised when the
     # agent beats that class (> --curr-up), lowered when it can't (< --curr-down). Unbeatable classes don't hold back the rest.
@@ -352,6 +353,11 @@ def main():
                             if tag:
                                 stats[f"win@{tag}"].append(outcome > 0); stats[f"loss@{tag}"].append(outcome < 0)
                                 stats[f"draw@{tag}"].append(outcome == 0)
+                    if opp_scripted[j] and info.shape[1] >= 27 and int(info[i, 26]) in (1, 2):   # bot's build
+                        bt = ("", "slow", "fast")[int(info[i, 26])]
+                        stats[f"win@{bt}"].append(outcome > 0); stats[f"loss@{bt}"].append(outcome < 0)
+                        stats[f"draw@{bt}"].append(outcome == 0)
+                        by_tank_build[f"{int(info[i, 4])}:{bt}"].append(outcome > 0)
                     if opp_scripted[j]:
                         by_tank[int(info[i, 4])].append(outcome > 0)
                         tank_window[int(info[i, 4])].append(outcome > 0)
@@ -516,6 +522,9 @@ def main():
                 print(f"rival: starting HP now {cfg['external']['hp']:.0%}", flush=True)
         if duel and args.curriculum and (update + 1) % 10 == 0:
             changes = step_curriculum(tank_skill, tank_window, by_tank, args.curr_up, args.curr_down)
+            for c in changes:                                   # a class's bot got harder: restart its per-build record too
+                tid = c.split(":", 1)[0]
+                by_tank_build.pop(f"{tid}:slow", None); by_tank_build.pop(f"{tid}:fast", None)
             if changes:
                 env.set_config({"bot_skill_by_tank": {str(t): s for t, s in tank_skill.items()}})
                 print("curriculum: " + " ".join(changes), flush=True)
@@ -559,6 +568,7 @@ def main():
                 line[k] = round(float(np.mean(q)), 3)
         if by_tank and (update + 1) % 10 == 0:
             line["win_vs_bot_by_tank"] = {k: round(float(np.mean(v)), 2) for k, v in sorted(by_tank.items()) if len(v) >= 5}
+            line["win_vs_bot_by_tank_build"] = {k: round(float(np.mean(v)), 2) for k, v in sorted(by_tank_build.items()) if len(v) >= 5}
             line["bot_skill_by_tank"] = {k: v for k, v in sorted(tank_skill.items())}
             if duel and args.focus:
                 line["opp_weight_by_tank"] = opp_w

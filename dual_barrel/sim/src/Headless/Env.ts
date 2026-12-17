@@ -177,7 +177,7 @@ export const DEFAULT_CONFIG: EnvConfig = {
 export const SHOT_BINS = [500, 700, 900, 1200];
 /** [24] opponent bot's style: 0 = not a scripted shooter (rammer, past self, external), 1 aggressive, 2 balanced, 3 passive.
  *  [25] drone-class bot: 0 = not a drone-class bot, 1 = strafes as usual, 2 = hides behind its drones. */
-export const INFO_DIM = 26;
+export const INFO_DIM = 27;
 /** Opponent id reported in info for games against the external (rival) bot. */
 export const RIVAL_ID = 100;
 
@@ -211,6 +211,8 @@ interface Slot {
     prevScore: number;
     prevKills: number;
     oppTank: number;
+    /** Scripted bot slots: 1 = its usual (slow) build, 2 = the fast glass-cannon build, 0 = n/a (rammers, agents). */
+    build: number;
     /** Front-gun shots this episode by distance band (SHOT_BINS): [fired, hit] pairs. */
     shots: number[];
     /** Enemy shots that were about to hit (dodge reward): shot -> its bullet damage taken when it became a threat. */
@@ -228,6 +230,9 @@ interface GameInstance {
     /** Duel "finishing practice": start the scripted opponent at this HP fraction (0 = normal game). */
     handicap: number;
     handicapApplied: boolean;
+    /** Entity snapshot of the game as it stands now (taken once after each step's ticks, reused by the rewards,
+     *  the observations and the next step's decisions: nothing moves in between). Unset = take a fresh one. */
+    world?: WorldSnapshot;
 }
 
 function duelDistance(inst: GameInstance): number {
@@ -363,7 +368,7 @@ export class HeadlessEnv {
         for (let gi = 0; gi < this.games.length; ++gi) {
             const inst = this.games[gi];
             const game = inst.game;
-            const world = snapshotWorld(game);
+            const world = inst.world ?? snapshotWorld(game);
 
             // 1) queue this step's decisions
             for (let s = 0; s < S; ++s) {
@@ -406,6 +411,7 @@ export class HeadlessEnv {
                 });
             }
             for (const slot of inst.slots) slot.player.progress();
+            inst.world = snapshotWorld(game);
 
             // 3) rewards, terminations, resets
             const gameOver = game.tick - inst.startTick >= cfg.max_game_ticks;
@@ -447,7 +453,7 @@ export class HeadlessEnv {
                 && (this.cfg.ram_tank_ids ?? []).includes(me.oppTank);
             if (r.range_cost && alive[0] && alive[1] && !(r.range_cost_skip_ram && ramBot))
                 rew -= r.range_cost * Math.max(0, dist - far) / 1000 * this.cfg.frame_skip / 25;
-            if (r.dodge && me.controller === Controller.Policy && alive[0] && alive[1]) rew += this.dodgeReward(inst.game, me, r);
+            if (r.dodge && me.controller === Controller.Policy && alive[0] && alive[1]) rew += this.dodgeReward(inst.world ?? snapshotWorld(inst.game), me, r);
             if (r.ram_near_cost && ramBot && alive[0] && alive[1])
                 rew -= r.ram_near_cost * Math.max(0, (r.ram_near ?? 800) - dist) / 100 * this.cfg.frame_skip / 25;
             if (r.aim_boost && me.lastFire && alive[0] && alive[1] && dist < 2000) {
@@ -485,7 +491,7 @@ export class HeadlessEnv {
     }
 
     /** Dodge reward for one slot this step (see RewardConfig.dodge). */
-    private dodgeReward(game: GameServer, me: Slot, r: RewardConfig): number {
+    private dodgeReward(world: WorldSnapshot, me: Slot, r: RewardConfig): number {
         const t = me.player.tank;
         if (!t) return 0;
         const team = t.relationsData.values.team;
@@ -495,7 +501,7 @@ export class HeadlessEnv {
         const horizon = r.dodge_ticks ?? 15;
         const seen = new Set<object>();
         let dodged = 0;
-        for (const p of snapshotWorld(game).projectiles) {
+        for (const p of world.projectiles) {
             if (p.relationsData.values.team === team || p instanceof Drone || p instanceof Trap) continue;
             seen.add(p);
             const dx = p.positionData.values.x - px, dy = p.positionData.values.y - py;
@@ -537,7 +543,7 @@ export class HeadlessEnv {
             if (!alive || timeout) {
                 this.done[idx] = 1;
                 this.writeInfo(idx, alive ? 0 : -1, me, inst);
-                if (!timeout) inst.slots[s] = this.newSlot(inst.game, s, inst.slots); // respawn
+                if (!timeout) { inst.slots[s] = this.newSlot(inst.game, s, inst.slots); inst.world = undefined; } // respawn: new tank, re-snapshot
             }
             this.reward[idx] = rew;
         }
@@ -598,6 +604,7 @@ export class HeadlessEnv {
         this.info[o + 24] = ob && ob.archetype !== "rammer" && ob.archetype !== "thruster"
             ? (ob.style === "aggressive" ? 1 : ob.style === "balanced" ? 2 : 3) : 0;
         this.info[o + 25] = ob && ob.archetype === "drone" ? (ob.screens ? 2 : 1) : 0;
+        this.info[o + 26] = other && other.brain ? other.build : 0;
     }
 
     // ------------------------------------------------------------------ construction
@@ -686,6 +693,7 @@ export class HeadlessEnv {
         const [x, y] = this.spawnPoint(game, s, others);
         let brain: BotBrain | null = null;
         let ext: ExternalAgent | null = null;
+        let botBuild = 0;
 
         if (controller === Controller.Policy) {
             const level = randInt(isLearner ? cfg.start_level : cfg.opponent_start_level);
@@ -708,6 +716,7 @@ export class HeadlessEnv {
                 for (let k = 0; k < pool.length; ++k) { if ((u -= ws[k]) <= 0) { tankId = pool[k]; break; } }
             } else tankId = pick(pool);
             const fast = Math.random() < (cfg.fast_build_by_tank?.[String(tankId)] ?? cfg.fast_build_frac ?? 0);
+            botBuild = defaultBuildFor(tankId, fast) === defaultBuildFor(tankId, !fast) ? 0 : fast ? 2 : 1;
             player.spawn({ level, path: upgradePathTo(tankId), build: parseBuild(defaultBuildFor(tankId, fast)),
                            priority: defaultPriorityFor(tankId), x, y, name: "bot" });
             const hi = cfg.bot_skill_by_tank?.[String(tankId)];
@@ -724,6 +733,7 @@ export class HeadlessEnv {
             epStartTick: game.tick,
             prevHp: player.healthFrac(), prevOppHp: 1, prevScore: player.score, prevKills: 0, prevRam: 0, prevMaxHp: 1,
             oppTank: -1,
+            build: botBuild,
             shots: new Array(10).fill(0),
             threats: new Map(), dodgePaid: 0,
         };
@@ -733,7 +743,7 @@ export class HeadlessEnv {
         const S = this.cfg.slots_per_game;
         for (let gi = 0; gi < this.games.length; ++gi) {
             const inst = this.games[gi];
-            const world: WorldSnapshot = snapshotWorld(inst.game);
+            const world: WorldSnapshot = inst.world ?? (inst.world = snapshotWorld(inst.game));
             const timeLeft = 1 - (inst.game.tick - inst.startTick) / this.cfg.max_game_ticks;
             for (let s = 0; s < S; ++s) {
                 const slot = inst.slots[s];

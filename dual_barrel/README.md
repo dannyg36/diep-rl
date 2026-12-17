@@ -54,6 +54,9 @@ python sim/tools/add_shotgun_tanks.py && (cd sim && npx tsup)
   view), a third each. Half of full-strength drone bots hide behind their own drones and minions instead of
   strafing. Every bot that loses sight of its target keeps chasing it, and shooting at where it last saw it, for
   3 s. All of this applies in the scoreboard too, so its scores aren't comparable with runs scored before it.
+- **Dashboard by build**: each finished game against a bot also reports the bot's build (info column 26: 1 slow,
+  2 fast, 0 for rammers). The dashboard charts win rate vs slow and fast builds, and each class bar shows
+  "overall · slow / fast".
 - New tanks get ids 56 and 57. The observation's one-hot covers ids 0–55, so its own class shows only as "unknown".
 - **Cannon inputs** (`sim/src/Headless/Observation.ts`): the self part of the observation ends with which trigger
   was held last step (left, right) and each trigger's reload progress (0 just after a shot, 1 loaded). So the agent
