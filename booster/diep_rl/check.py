@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]  # danny/
+ROOT = Path(__file__).resolve().parents[1]  # booster/
 OK, BAD, WARN = "\033[32m OK \033[0m", "\033[31mFAIL\033[0m", "\033[33mWARN\033[0m"
 problems = 0
 
@@ -41,7 +41,7 @@ def main():
     say(OK if head and head == remote else BAD, f"git: on {head[:7]}, origin/main is {remote[:7]} ({behind} commits behind)",
         "git pull")
     dirty = sh("git status --porcelain -- . ':!runs'")
-    say(OK if not dirty else WARN, "no local edits in danny/" if not dirty else f"local edits:\n{dirty}",
+    say(OK if not dirty else WARN, "no local edits in booster/" if not dirty else f"local edits:\n{dirty}",
         "these will block or conflict with git pull; commit them on the Mac instead")
     sys.path.insert(0, str(ROOT))
     try:

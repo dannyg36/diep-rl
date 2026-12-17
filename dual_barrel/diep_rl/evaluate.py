@@ -31,10 +31,12 @@ def rival_patch(model: str) -> tuple[dict, str]:
     order) and sees the same screen frame it gets in its own simulator. model: a name from rikhil/models or a .json."""
     import json
     from pathlib import Path
-    root = Path(__file__).resolve().parents[3] / "rikhil"   # danny/<project>/diep_rl -> repo root
+    import os
+    # Rikhil's code isn't in this repo: point RIKHIL_DIR at the rikhil/ folder of a clone of r1khilt/diep-rl
+    root = Path(os.environ.get("RIKHIL_DIR", Path(__file__).resolve().parents[2] / "rikhil"))
     mp = Path(model) if model.endswith(".json") else root / "models" / f"{model.lower()}.json"
     if not mp.exists():
-        raise SystemExit(f"no model {mp}; run git pull to get the rikhil/ folder")
+        raise SystemExit(f"no model {mp}; set RIKHIL_DIR to the rikhil/ folder of a clone of r1khilt/diep-rl")
     name = mp.stem.capitalize()
     return dict(p_scripted=1.0, opponent_tanks=[14], handicap_by_tank={}, opponent_weights=None, external=dict(
         module=str(root / "season4" / "agents.js"), weights=json.loads(mp.read_text()),

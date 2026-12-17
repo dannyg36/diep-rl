@@ -1,4 +1,4 @@
-"""Run a trained checkpoint on a live diepcustom server started with `npm run serve` (in danny/sim).
+"""Run a trained checkpoint on a live diepcustom server started with `npm run serve` (in sim/).
 
     python -m diep_rl.play runs/duel1/latest.pt --name danny
     python -m diep_rl.play runs/duel1/latest.pt --host 1.2.3.4 --respawn

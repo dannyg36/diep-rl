@@ -1,4 +1,4 @@
-# danny/
+# diep-rl (Danny)
 
 PPO self-play agents for a diep.io-style 1v1, each a self-contained project (its own sim, trainer and tools):
 

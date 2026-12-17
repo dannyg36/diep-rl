@@ -3,3 +3,5 @@ __pycache__/
 *.egg-info/
 sim/node_modules/
 sim/lib/
+videos/
+.DS_Store

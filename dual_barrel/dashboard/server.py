@@ -1,6 +1,6 @@
 """Live training dashboard. Reads runs/<name>/log.jsonl and config.json; the page polls every 10 s.
 
-    python dashboard/server.py                    # from danny/, serves http://127.0.0.1:8765
+    python dashboard/server.py                    # from dual_barrel/, serves http://127.0.0.1:8765
     python dashboard/server.py --port 9000 --runs runs
 
 On a remote box, forward the port from your laptop:  ssh -L 8765:localhost:8765 <host>

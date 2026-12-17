@@ -1,4 +1,4 @@
-# danny/dual_barrel/ — Dual Barrel agent
+# dual_barrel/ — Dual Barrel agent
 
 PPO self-play agent that plays diep.io's **Dual Barrel** in 1v1 against the 32 scripted bot classes and past copies
 of itself. Same trainer, sim and tools as [the Booster](../booster/README.md) (this folder started as a copy of it),
@@ -69,8 +69,8 @@ python sim/tools/add_shotgun_tanks.py && (cd sim && npx tsup)
 ## Setup
 
 ```bash
-cd danny/dual_barrel/sim && npm install && npx tsup   # builds sim/lib/Headless/main.js
-cd ..                                                # run everything below from danny/dual_barrel/
+cd dual_barrel/sim && npm install && npx tsup   # builds sim/lib/Headless/main.js
+cd ..                                                # run everything below from dual_barrel/
 ```
 
 `python -m diep_rl...` from this folder uses this folder's `diep_rl`. Don't `pip install -e` both projects into one

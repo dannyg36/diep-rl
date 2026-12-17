@@ -1,4 +1,4 @@
-# danny/booster/ — Booster agent
+# booster/ — Booster agent
 
 PPO self-play agent for a diep.io-style game, trained on a headless copy of
 [diepcustom](https://github.com/abcxff/diepcustom) (vendored in `sim/`, AGPL-3.0).
@@ -74,7 +74,7 @@ Rammers and smashers have one build, so no fast column.
 ## Setup
 
 ```bash
-cd danny/booster/sim && npm install && npx tsup   # builds sim/lib/Headless/main.js
+cd booster/sim && npm install && npx tsup   # builds sim/lib/Headless/main.js
 cd .. && pip install -e .                    # numpy + torch
 python -m diep_rl.bench --workers 20         # measure sim speed first
 ```
@@ -98,7 +98,7 @@ vs self-play snapshots, `win_vs_bot_by_tank` every 10 updates). Checkpoints: `ru
 ## Dashboard
 
 ```bash
-python dashboard/server.py            # from danny/booster/ -> http://127.0.0.1:8765, refreshes every 10 s
+python dashboard/server.py            # from booster/ -> http://127.0.0.1:8765, refreshes every 10 s
 ssh -L 8765:localhost:8765 <host>     # from your laptop when training runs on a remote box
 ```
 
@@ -129,8 +129,8 @@ Eval turns randomization off (stock physics, fixed 80 ms latency, no obs noise) 
 Needs **Node 20–24** (the websocket library doesn't support newer Node). Training workers run on any Node.
 
 ```bash
-cd danny/booster/sim && npm run serve        # web client on :8080 (PORT=...), agent port on 127.0.0.1:8091 (AGENT_PORT/AGENT_HOST)
-cd danny/booster && python -m diep_rl.play runs/duel1/latest.pt --name danny            # spawns a level-45 Booster in FFA
+cd booster/sim && npm run serve        # web client on :8080 (PORT=...), agent port on 127.0.0.1:8091 (AGENT_PORT/AGENT_HOST)
+cd booster && python -m diep_rl.play runs/duel1/latest.pt --name danny            # spawns a level-45 Booster in FFA
 python -m diep_rl.play runs/duel1/latest.pt --name danny --spawn -1000 0        # fixed spawn (map centre = 0 0)
 ```
 
