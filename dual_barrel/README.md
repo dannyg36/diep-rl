@@ -35,8 +35,9 @@ python sim/tools/add_shotgun_tanks.py && (cd sim && npx tsup)
   (`Player.applyInputs`); a barrel's `trigger` field (`"left"`, `"right"`, `"none"` for drawn-only) picks its button
   (`Barrel.ts`). The policy's fire head has 4 outputs, so **Booster checkpoints can't be loaded with `--init`**.
 - **Presets** (`diep_rl/configs.py`): `duel` and `ffa` play the Dual Barrel, build `0/0/0/7/7/7/7/5`
-  (regen / max HP / body / bullet speed / pen / damage / reload / move). The duel reward has no preferred distance
-  (the Booster was pulled in to 900 units; here `approach` is 0) and drops the Booster's thrust bonus (`aim_boost`).
+  (regen / max HP / body / bullet speed / pen / damage / reload / move). The duel reward has no pull toward a preferred
+  distance (`approach` is 0), but costs 0.02 per second for every 1,000 units it stays beyond 1,200 (`range_cost`,
+  `range_far`), and drops the Booster's thrust bonus (`aim_boost`).
 - New tanks get ids 56 and 57. The observation's one-hot covers ids 0–55, so its own class shows only as "unknown".
 - **Cannon inputs** (`sim/src/Headless/Observation.ts`): the self part of the observation ends with which trigger
   was held last step (left, right) and each trigger's reload progress (0 just after a shot, 1 loaded). So the agent

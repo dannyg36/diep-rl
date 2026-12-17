@@ -120,10 +120,11 @@ AGENT = dict(
 # The DUEL and FFA presets above were the Booster's; they become the Dual Barrel's here, so every tool that starts
 # from them (train, scoreboard, evaluate, scripts) plays the Dual Barrel.
 DUEL.update(AGENT)
-# No preferred fighting distance: the approach pull is off (approach=0), so only damage dealt / taken and the result
-# decide how close it fights. Games start 600-2200 apart (40% at 300-700), mostly on screen, so it still meets the
-# enemy. aim_boost paid the Booster for thrusting, so it is off too.
-DUEL["reward"] = dict(DUEL["reward"], approach=0.0, range_far=0, aim_boost=0.0)
+# No pull toward a preferred distance (approach=0), but a cost for staying out of range: range_cost per second for
+# every 1000 units beyond range_far (both alive). 1200 is the top/bottom edge of its screen, past which the enemy can
+# drop out of view, and where about a third of a volley still lands. Added after dual1 nearly killed bots, then stood
+# still firing at nothing while they got away. aim_boost paid the Booster for thrusting, so it is off.
+DUEL["reward"] = dict(DUEL["reward"], approach=0.0, range_far=1200, range_cost=0.02, aim_boost=0.0)
 FFA.update(AGENT)
 
 PRESETS = {"duel": DUEL, "ffa": FFA}
