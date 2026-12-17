@@ -105,6 +105,9 @@ export interface EnvConfig {
     fast_build_frac?: number;
     /** Per-class override of fast_build_frac (class id -> share), e.g. to play weak slow-build matchups more often. */
     fast_build_by_tank?: Record<string, number>;
+    /** Videos / evaluation: force every scripted bot's style and/or drone screening instead of picking at random. */
+    bot_style?: "aggressive" | "balanced" | "passive";
+    bot_screens?: boolean;
     /** Scripted-bot skill, sampled per bot from this range (see BotBrain.random). */
     bot_skill: [number, number];
     /** Per-class override of the top of the skill range (curriculum per opponent class); range is [hi - 0.3, hi]. */
@@ -702,7 +705,8 @@ export class HeadlessEnv {
             player.spawn({ level, path: upgradePathTo(tankId), build: parseBuild(defaultBuildFor(tankId, fast)),
                            priority: defaultPriorityFor(tankId), x, y, name: "bot" });
             const hi = cfg.bot_skill_by_tank?.[String(tankId)];
-            brain = BotBrain.random(tankId, hi === undefined ? randRange(cfg.bot_skill) : randRange([Math.max(0, hi - 0.3), hi]));
+            brain = BotBrain.random(tankId, hi === undefined ? randRange(cfg.bot_skill) : randRange([Math.max(0, hi - 0.3), hi]),
+                                    { style: cfg.bot_style, screens: cfg.bot_screens });
         }
 
         return {

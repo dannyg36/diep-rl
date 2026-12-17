@@ -51,7 +51,7 @@ export class BotBrain {
      * skill in [0, 1]: 0 = barely shoots, wanders, aims ~30 degrees off, never dodges; 1 = full-strength bot
      * (lead aim, dodging, holds range). The trainer raises skill as the agent starts winning.
      */
-    public static random(tankId: number, skill = 1): BotBrain {
+    public static random(tankId: number, skill = 1, force: { style?: "aggressive" | "balanced" | "passive", screens?: boolean } = {}): BotBrain {
         const a = archetypeOf(tankId);
         const base = a === "sniper" ? 1300 : a === "drone" ? 750 : a === "trapper" ? 550 : 650;
         const s = Math.max(0, Math.min(1, skill));
@@ -59,10 +59,10 @@ export class BotBrain {
                                base * (0.75 + Math.random() * 0.5), Math.random() < 0.7 * s);
         b.fireProb = 0.1 + 0.9 * s;
         b.moveProb = 0.3 + 0.7 * s;
-        b.screens = a === "drone" && Math.random() < 0.5 * s;   // half of full-strength drone bots
+        b.screens = a === "drone" && (force.screens ?? Math.random() < 0.5 * s);   // half of full-strength drone bots
         if (a !== "rammer" && a !== "thruster") {
             const u = Math.random();
-            b.style = u < 1 / 3 ? "aggressive" : u < 2 / 3 ? "balanced" : "passive";
+            b.style = force.style ?? (u < 1 / 3 ? "aggressive" : u < 2 / 3 ? "balanced" : "passive");
             if (b.style === "aggressive") b.prefDist *= 0.55;
             if (b.style === "passive") b.prefDist = Math.min(1800, b.prefDist * 1.5);   // stay inside its own screen
         }

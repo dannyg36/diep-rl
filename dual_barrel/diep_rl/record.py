@@ -165,6 +165,10 @@ def main():
     p.add_argument("--self", dest="vs_self", action="store_true", help="play against a copy of itself")
     p.add_argument("--vs", default=None, metavar="CKPT", help="play against another checkpoint, e.g. an older one of the same run")
     p.add_argument("--skill", type=float, default=1.0, help="bot skill 0..1 (1 = full strength)")
+    p.add_argument("--style", choices=["aggressive", "balanced", "passive"], default=None,
+                   help="force the bots' playstyle (default: random, as in training)")
+    p.add_argument("--hiding", type=int, choices=[0, 1], default=None,
+                   help="drone classes: 1 = always hide behind their drones, 0 = never (default: random)")
     p.add_argument("--deterministic", action="store_true", help="always take the most likely action (default: sample, like training)")
     p.add_argument("--seconds", type=float, default=None, help="cap game length (default: the run's)")
     p.add_argument("--out", default=None, help="output folder (default: <run>/videos)")
@@ -200,6 +204,10 @@ def main():
                p_scripted=0.0 if a.vs_self else 1.0, bot_skill=[a.skill, a.skill])
     if a.opponent:
         cfg["opponent_tanks"] = [_tank_id(n) for n in a.opponent]
+    if a.style:
+        cfg["bot_style"] = a.style
+    if a.hiding is not None:
+        cfg["bot_screens"] = bool(a.hiding)
     rival_name = None
     if a.rival:
         from .evaluate import rival_patch
