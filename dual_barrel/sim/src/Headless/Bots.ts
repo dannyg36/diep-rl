@@ -25,6 +25,7 @@ export class BotBrain {
     private strafe = Math.random() < 0.5 ? 1 : -1;
     private strafeTicks = 0;
     private wander: { x: number, y: number } | null = null;
+    private lastSeen: { x: number, y: number, age: number } | null = null;
     /** Per-decision probabilities, set from skill: unskilled bots rarely shoot and often stand around. */
     private fireProb = 1;
     private moveProb = 1;
@@ -64,7 +65,8 @@ export class BotBrain {
             const u = Math.random();
             b.style = force.style ?? (u < 1 / 3 ? "aggressive" : u < 2 / 3 ? "balanced" : "passive");
             if (b.style === "aggressive") b.prefDist *= 0.55;
-            if (b.style === "passive") b.prefDist = Math.min(1800, b.prefDist * 1.5);   // stay inside its own screen
+            // passive: further out, but stays inside its own screen (half-height ~1220 at level 45), or it loses the target
+            if (b.style === "passive") b.prefDist = Math.max(b.prefDist, Math.min(1050, b.prefDist * 1.5));
         }
         return b;
     }
@@ -86,6 +88,10 @@ export class BotBrain {
             if (d < best) { best = d; target = t; }
         }
         const fighting = target !== null;
+        // memory: after losing sight of its target, keep going for it (and shooting where it was) for MEMORY_TICKS
+        if (fighting) this.lastSeen = { x: target!.positionData.values.x, y: target!.positionData.values.y, age: 0 };
+        else if (this.lastSeen) this.lastSeen.age += tickDelta;
+        const chasing = !fighting && this.lastSeen !== null && this.lastSeen.age < MEMORY_TICKS;
         if (!target) {
             for (const s of world.shapes) {
                 if (!visible(s)) continue;
@@ -96,7 +102,13 @@ export class BotBrain {
 
         let mx = 0, my = 0, aimX = px + 100, aimY = py, fire = false;
 
-        if (target) {
+        if (chasing) {
+            const ls = this.lastSeen!;
+            const dx = ls.x - px, dy = ls.y - py, n = Math.hypot(dx, dy) || 1;
+            mx = dx / n; my = dy / n;
+            aimX = ls.x; aimY = ls.y;
+            fire = this.archetype !== "rammer";
+        } else if (target) {
             const tx = target.positionData.values.x, ty = target.positionData.values.y;
             const dx = tx - px, dy = ty - py;
             const dist = Math.sqrt(dx * dx + dy * dy) || 1;
@@ -129,7 +141,7 @@ export class BotBrain {
                 }
                 let radial = dist > this.prefDist + 100 ? 1 : dist < this.prefDist - 100 ? -1 : 0;
                 const hurt = tank.healthData.values.health < 0.5 * tank.healthData.values.maxHealth;
-                if (this.style === "passive" && hurt) radial = dist < this.prefDist + 400 ? -1 : 0;   // back off to heal
+                if (this.style === "passive" && hurt) radial = dist < Math.min(1150, this.prefDist + 400) ? -1 : 0;   // back off to heal, still in view
                 const side = this.style === "aggressive" ? 0.4 : 0.8;
                 mx = ux * radial + -uy * this.strafe * side;
                 my = uy * radial + ux * this.strafe * side;
@@ -207,6 +219,9 @@ export class BotBrain {
         return true;
     }
 }
+
+/** How long a bot keeps chasing (and shooting at) the place it last saw its target, in ticks (3 s). */
+const MEMORY_TICKS = 75;
 
 /** Where a screening drone bot moves: SCREEN_BEHIND units behind the middle of its drones, on the far side from the target. */
 const SCREEN_BEHIND = 250;
